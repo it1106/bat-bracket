@@ -11,6 +11,8 @@ happy path is one line; the rest of this doc exists because Cloudflare makes the
 #    public/tournaments.txt:
 #       @bwf https://bwfbadminton.com/tournament/<id>/<slug>/        # upcoming/active
 #       @bwf https://bwfbadminton.com/tournament/<id>/<slug>/ [done] # finished
+#    [done] is optional once an event ends: the dropdown flips it the day after
+#    its last day (see "When an event shows as done").
 #    Use the canonical tournament URL — drop any trailing /results/, /draws/, etc.
 
 # 2. commit + deploy (see DEPLOY.md)
@@ -117,13 +119,79 @@ curl -s http://localhost:3000/api/tournaments | grep -i '<part-of-name>'
 ```
 
 You want an entry with `"provider":"bwf"`, the real 36-char `tournamentCode` as
-`id`, the name, and `startDateIso`. No `done` field for an upcoming event (it
-auto-flips once all match dates pass).
+`id`, the name, and `startDateIso`. An upcoming event has no `done` field. It
+gets one by itself after the event ends (see below).
+
+Also check that the news pop-up announces the event:
+
+```bash
+curl -s http://localhost:3000/api/tournament-news | grep -i '<part-of-name>'
+```
+
+## When an event shows as done
+
+You no longer need to add `[done]` by hand after an event ends, though doing
+so is still fine and takes effect at once. There are two separate cut-offs:
+
+| What | Done from | Where |
+|---|---|---|
+| The dropdown's `done` flag (`/api/tournaments`) | the day **after** the sidecar's `endDateIso`, Bangkok date | `bwfPastEndDate()` in `lib/providers/bwf/sidecar.ts`, used by `app/api/tournaments/route.ts` |
+| Fetching, bracket/draw caching, the Chromium regime | the day after **that** (end date more than a day behind) | `bwfHasEnded()` in `lib/tournaments-registry.ts` |
+
+For example, an event ending 6 Dec shows as done in the dropdown on 7 Dec. The
+app keeps fetching it until 8 Dec. That extra day lets late results come in,
+for example from an event in the Americas, whose final day runs into
+Bangkok's next morning. Don't merge the two cut-offs into one. The registry's
+`done` freezes draw caches for good, so moving it a day earlier can lock in a
+bracket that is missing its final results.
+
+The dropdown also flips an event to done when its pinned full schedule shows
+every day past (`isAllPast`). The date rule exists for BWF events whose final
+schedule never got cached, which used to stay "active" until someone marked
+them `[done]`.
+
+Both rules depend on `endDateIso` in `public/bwf-cache.json`. An entry with an
+empty or missing end date never flips by date. Mark it `[done]` by hand, or
+re-run the seed script to fill the date in.
+
+## News pop-up: manually listed tournaments
+
+The site's news pop-up (`components/AnnouncementPopup.tsx`, fed by
+`/api/tournament-news`) announces a newly added tournament for 3 days
+(`NEWS_WINDOW_MS`). It covers both auto-discovered BAT tournaments and anything
+listed by hand in `tournaments.txt`, BWF lines included.
+
+`tournaments.txt` has no dates, so `lib/manual-news.ts` records the first time
+the site serves each entry in `.cache/manual-tournaments-seen.json`. The file
+lives on the server and is not in Git. It maps each upper-case id to an ISO
+time. In practice:
+
+- **A BWF line counts from when it resolves**, i.e. when its sidecar entry
+  exists and it appears in the dropdown, not when you commit it. Seeding the
+  cache (step 3) is what triggers the announcement.
+- **The first write was a silent baseline** (26-Nov-2026). Every entry listed
+  then has an empty time and is never announced, so the deploy didn't announce
+  the whole list. If the file is deleted, the next request takes a new
+  baseline and everything listed at that moment goes quiet again.
+- **To announce an entry that the baseline swallowed** (or to re-announce
+  one), set its time on the server:
+  ```bash
+  ssh root@ezebat.lan "cd ~/app && sed -i 's/\"<ID>\": \"\"/\"<ID>\": \"<ISO time>\"/' .cache/manual-tournaments-seen.json"
+  ```
+  The time must be within the last 3 days. No reload is needed, because the
+  route reads the file on each request.
+- **What is never announced:** an entry that is denied or marked done, or that
+  the discovery cycle already lists. A tournament discovery found is left to
+  discovery's own `promotedAt` announcement, so nothing is announced twice.
+- Each browser remembers the ids it has seen, so a visitor sees each
+  announcement once.
 
 ## Heads-up: memory regime flips when a BWF event is active
 
 The Chromium memory strategy is gated on "is there an **active (not-done)** BWF
-tournament?" (`instrumentation.ts`):
+tournament?" (`instrumentation.ts`). "Active" here is the registry's view, so it
+lasts until two days after the event's last day, a day longer than the
+dropdown shows it as active:
 
 - **No active BWF** → the 5-min recycle heartbeat **closes Chromium entirely**
   (bwfbadminton.com ad/analytics JS leaks ~1 GB / 30 min if left open).
