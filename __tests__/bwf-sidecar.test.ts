@@ -7,6 +7,7 @@ import {
   lookupByGuid,
   lookupByUrl,
   resetSidecarForTesting,
+  bwfPastEndDate,
 } from '@/lib/providers/bwf/sidecar'
 
 describe('bwf sidecar', () => {
@@ -110,5 +111,20 @@ describe('bwf sidecar', () => {
     })
     resetSidecarForTesting(tmpFile)
     expect(lookupByUrl('https://example/z')?.tmtId).toBe(1)
+  })
+})
+
+describe('bwfPastEndDate', () => {
+  it('is false on and before the final day', () => {
+    expect(bwfPastEndDate('2026-12-06', '2026-12-05')).toBe(false)
+    expect(bwfPastEndDate('2026-12-06', '2026-12-06')).toBe(false)
+  })
+  it('is true from the day after the final day', () => {
+    expect(bwfPastEndDate('2026-12-06', '2026-12-07')).toBe(true)
+    expect(bwfPastEndDate('2026-12-06T00:00:00', '2026-12-07')).toBe(true)
+  })
+  it('is false without a usable end date', () => {
+    expect(bwfPastEndDate('', '2026-12-07')).toBe(false)
+    expect(bwfPastEndDate(undefined, '2026-12-07')).toBe(false)
   })
 })

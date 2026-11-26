@@ -9,7 +9,7 @@ import { loadDiscovered } from '@/lib/discovery-store'
 import { mergeForApi, sortTournamentsForDropdown } from '@/lib/tournaments-merge'
 import { parseTournamentsTxt as parseFromTxt, type ParsedTxt } from '@/lib/tournaments-txt'
 import { resolveBwfUrl } from '@/lib/providers/bwf/url-resolver-runtime'
-import { lookupUrlByGuid } from '@/lib/providers/bwf/sidecar'
+import { bwfPastEndDate, lookupByGuid, lookupUrlByGuid } from '@/lib/providers/bwf/sidecar'
 import type { TournamentInfo } from '@/lib/types'
 
 // Link to a tournament's page on the official provider site. BAT ids are the
@@ -49,7 +49,12 @@ async function annotateEntries(
   for (const e of entries) {
     const [meta, cached] = await Promise.all([readMeta(e.id), readFullCache(e.id)])
     const startDateIso = meta?.startDateIso ?? cached?.days[0]?.dateIso
-    const autoDone = !e.done && cached ? isAllPast(cached, todayIso) : false
+    // A BWF event also counts as done from the day after its last day, so one
+    // whose final schedule never got cached doesn't stay "active" for ever.
+    const autoDone = !e.done && (
+      (cached ? isAllPast(cached, todayIso) : false) ||
+      (e.provider === 'bwf' && bwfPastEndDate(lookupByGuid(e.id)?.endDateIso, todayIso))
+    )
     const done = e.done || autoDone
     // Manual override wins over the auto-parsed level (for tournaments whose
     // regulations page omits a parseable level). Only background-fetch the

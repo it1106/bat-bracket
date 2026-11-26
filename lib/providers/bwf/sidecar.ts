@@ -100,6 +100,15 @@ export function lookupByUrl(url: string): SidecarEntry | null {
   return loadSidecar()[url] ?? null
 }
 
+/** Whether a BWF event shows as done in the tournament list: from the day
+ *  after its last day (`todayIso` is Bangkok's date), even if no full schedule
+ *  was ever cached to prove every match is over. Only the list's label;
+ *  fetching and bracket caching follow the registry's own, later cut-off
+ *  (lib/tournaments-registry.ts), which leaves room for late results. Pure. */
+export function bwfPastEndDate(endDateIso: string | undefined, todayIso: string): boolean {
+  return !!endDateIso && /^\d{4}-\d{2}-\d{2}/.test(endDateIso) && endDateIso.slice(0, 10) < todayIso
+}
+
 export function lookupByGuid(guid: string): SidecarEntry | null {
   loadSidecar()
   return byGuid.get(guid.toUpperCase()) ?? null
