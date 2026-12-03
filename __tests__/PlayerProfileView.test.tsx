@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import PlayerProfileView from '@/components/PlayerProfileView'
 import { LanguageProvider } from '@/lib/LanguageContext'
 import type { PlayerRecord } from '@/lib/types'
@@ -196,5 +196,45 @@ describe('PlayerProfileView', () => {
     fireEvent.click(screen.getByRole('tab', { name: '30 Days' }))
     expect(screen.queryByText('Foe 14')).toBeNull()
     expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy()
+  })
+})
+
+describe('PlayerProfileView BWF date of birth', () => {
+  const bwfRecord: PlayerRecord = {
+    ...sample,
+    key: { provider: 'bwf', slug: 'a_rang_choi' },
+    clubs: [],
+    sampleRef: { tournamentId: 'T', playerId: '19956' },
+  }
+
+  afterEach(() => {
+    global.fetch = jest.fn(() => Promise.resolve({ ok: false, json: async () => ({}) })) as unknown as typeof fetch
+  })
+
+  it('shows the BWF date of birth and age in the header', async () => {
+    const fetchMock = jest.fn((url: string) => Promise.resolve({
+      ok: true,
+      json: async () => (url.startsWith('/api/bwf/player-ages') ? { 19956: { age: 13, dob: '2013-08-06' } } : {}),
+    }))
+    global.fetch = fetchMock as unknown as typeof fetch
+    renderProfile(bwfRecord)
+    expect(await screen.findByText('6 Aug 2013')).toBeTruthy()
+    expect(screen.getByText(/13 yrs/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bwf/player-ages?ids=19956')
+  })
+
+  it('shows nothing when BWF has no date of birth on file', async () => {
+    const fetchMock = jest.fn(() => Promise.resolve({ ok: true, json: async () => ({ 19956: { age: null, dob: null } }) }))
+    global.fetch = fetchMock as unknown as typeof fetch
+    renderProfile(bwfRecord)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(screen.queryByText('🎂', { exact: false })).toBeNull()
+  })
+
+  it('does not look up BWF ages for BAT players', () => {
+    const fetchMock = jest.fn(() => Promise.resolve({ ok: false, json: async () => ({}) }))
+    global.fetch = fetchMock as unknown as typeof fetch
+    renderProfile({ ...sample, sampleRef: { tournamentId: 'T', playerId: '5' } })
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/bwf/player-ages'))).toBe(false)
   })
 })

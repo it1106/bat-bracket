@@ -276,6 +276,7 @@ export type TKey =
   | 'rosterFilterEnded'
   | 'rosterFilterMedaled'
   | 'ppBack'
+  | 'ppAgeYears'
   | 'ppStatTournaments'
   | 'ppMatchesWord'
   | 'ppRankMostTitles'
@@ -609,6 +610,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     rosterFilterEnded: 'Ended',
     rosterFilterMedaled: 'Medaled',
     ppBack: 'Back',
+    ppAgeYears: '{n} yrs',
     ppStatTournaments: 'tournaments',
     ppMatchesWord: 'matches',
     ppRankMostTitles: 'Most Titles',
@@ -991,6 +993,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     rosterFilterEnded: 'จบแล้ว',
     rosterFilterMedaled: 'ติดรางวัล',
     ppBack: 'ย้อนกลับ',
+    ppAgeYears: 'อายุ {n} ปี',
     ppStatTournaments: 'รายการ',
     ppMatchesWord: 'แมตช์',
     ppRankMostTitles: 'แชมป์มากสุด',

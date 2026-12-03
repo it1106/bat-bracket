@@ -9,6 +9,8 @@ import { useLanguage } from '@/lib/LanguageContext'
 import RankingDetailTabs from './RankingDetailTabs'
 import { pointsFor, ageGroupFromEvent, pointsRoundFromResult, AGE_GROUPS } from '@/lib/points/bat-points'
 import { resultKey } from '@/lib/ranking/result-label'
+import { formatDob } from '@/lib/age'
+import { fetchBwfAges, type BwfAge } from '@/lib/bwfAgesClient'
 
 interface Props {
   record: PlayerRecord
@@ -83,7 +85,7 @@ export default function PlayerProfileView({ record, playerRankings, rankingPubli
     return out
   }, [tournamentLevels])
   const router = useRouter()
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const discLabel = (d: 'singles' | 'doubles' | 'mixed') =>
     t(d === 'singles' ? 'ppSingles' : d === 'doubles' ? 'ppDoubles' : 'ppMixed')
   const [oppTab, setOppTab] = useState<OpponentTimeWindow>('all')
@@ -113,6 +115,20 @@ export default function PlayerProfileView({ record, playerRankings, rankingPubli
       .catch(() => { /* non-fatal */ })
     return () => ctrl.abort()
   }, [record.key.provider, record.key.slug])
+
+  // BWF date of birth and age. The index keeps the player's BWF id from a
+  // recent match (sampleRef), which is the id /api/bwf/player-ages looks up.
+  // Stays empty when BWF has no date of birth on file or the lookup fails.
+  const bwfPlayerId = record.key.provider === 'bwf' ? record.sampleRef?.playerId ?? '' : ''
+  const [bwfAge, setBwfAge] = useState<BwfAge | null>(null)
+  useEffect(() => {
+    setBwfAge(null)
+    if (!bwfPlayerId) return
+    let cancelled = false
+    void fetchBwfAges([bwfPlayerId], { cancelled: () => cancelled })
+      .then((ages) => { if (!cancelled) setBwfAge(ages[bwfPlayerId] ?? null) })
+    return () => { cancelled = true }
+  }, [bwfPlayerId])
 
   // Recent-form tooltips: hover (desktop) or tap-toggle (mobile).
   const [openForm, setOpenForm] = useState<number | null>(null)
@@ -156,6 +172,12 @@ export default function PlayerProfileView({ record, playerRankings, rankingPubli
         <div className="pp-meta">
           {record.clubs[0] && <span>🏛 <strong>{record.clubs[0]}</strong></span>}
           {extra?.yob && <span>🎂 <strong>{extra.yob}</strong></span>}
+          {bwfAge?.dob && (
+            <span>
+              🎂 <strong>{formatDob(bwfAge.dob, lang)}</strong>
+              {bwfAge.age != null && <> · {t('ppAgeYears').replace('{n}', String(bwfAge.age))}</>}
+            </span>
+          )}
           {record.country && (
             <span>
               {countryFlagUrl
