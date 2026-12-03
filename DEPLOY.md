@@ -46,6 +46,20 @@ git push && ssh root@ezebat.lan "set -e; cd ~/app && git pull --ff-only && npm i
 fails (or, worse, builds and then crashes at runtime). It takes a few seconds
 when nothing changed.
 
+Keep the steps joined with `&&` and don't pipe them (`git pull | tail`): a
+pipe's status is its last command's, so a refused pull goes on to rebuild and
+reload the *old* commit and still looks like a deploy. That happened on
+2026-12-03.
+
+### Files the app writes on the server
+
+`public/bwf-cache.json` (BWF tournament codes, written by the app and by
+`scripts/seed-bwf-tournament.cjs`) and `.cache/` are server data. Both are in
+`.gitignore`: never commit them, or the next `git pull` on the server refuses
+("local changes would be overwritten"). If a pull ever refuses over a file
+like this, keep the server's copy: back it up, `git checkout -- <file>`, pull,
+then copy the backup back.
+
 ## ⚠️ Deploy hazard: Cloudflare caching build-time 404s
 
 `npm run build` rewrites `.next/static/*` **in place**. Next asset filenames are

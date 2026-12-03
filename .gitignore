@@ -50,4 +50,8 @@ CLAUDE.local.md
 
 # runtime cache
 /.cache/
+# BWF tournament codes the app resolves and writes while running, plus the
+# backups scripts/seed-bwf-tournament.cjs leaves beside it. Server data, not code.
+/public/bwf-cache.json
+/public/bwf-cache.json.bak.*
 .lb-test.js
