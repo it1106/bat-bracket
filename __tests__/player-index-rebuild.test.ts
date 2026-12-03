@@ -22,6 +22,7 @@ jest.mock('../lib/player-index-cache', () => ({
   writeIdentityMap: jest.fn(),
   readPlayerLinks: jest.fn().mockResolvedValue([]),
 }))
+jest.mock('../lib/match-db/sync', () => ({ syncMatchDb: jest.fn() }))
 
 import { listAllTournaments } from '@/lib/tournaments-registry'
 import { loadDiscovered } from '@/lib/discovery-store'
@@ -30,6 +31,7 @@ import { readClubsCache } from '@/lib/clubs-cache'
 import { fetchTournamentPlayerClubs } from '@/lib/bracket-cache'
 import { readIndexCache, writeIndexCache, writeLeaderboardsCache, readIdentityMap, writeIdentityMap } from '@/lib/player-index-cache'
 import { rebuildAll } from '@/lib/player-index-rebuild'
+import { syncMatchDb } from '@/lib/match-db/sync'
 
 describe('rebuildAll', () => {
   beforeEach(() => {
@@ -37,6 +39,26 @@ describe('rebuildAll', () => {
     ;(loadDiscovered as jest.Mock).mockResolvedValue({ version: 1, entries: [] })
     ;(readIdentityMap as jest.Mock).mockResolvedValue(null)
     ;(writeIdentityMap as jest.Mock).mockResolvedValue(undefined)
+    ;(syncMatchDb as jest.Mock).mockResolvedValue({ status: 'unchanged' })
+  })
+
+  it('syncs the match DB with each provider\'s collected inputs', async () => {
+    ;(listAllTournaments as jest.Mock).mockReturnValue([{ id: 'ID1', provider: 'bat', done: false }])
+    ;(readFullCache as jest.Mock).mockImplementation(async (id: string) =>
+      id === 'ID1' ? { days: [], groups: [], currentDate: '2026-05-01' } : null)
+    ;(readClubsCache as jest.Mock).mockResolvedValue({})
+    ;(readIndexCache as jest.Mock).mockResolvedValue(null)
+    await rebuildAll()
+    expect(syncMatchDb).toHaveBeenCalledTimes(1)
+    expect(syncMatchDb).toHaveBeenCalledWith({ bat: [expect.objectContaining({ tournamentId: 'ID1' })], bwf: [] })
+  })
+
+  it('does not sync the match DB when collecting a provider fails', async () => {
+    ;(listAllTournaments as jest.Mock).mockReturnValue([])
+    ;(loadDiscovered as jest.Mock).mockRejectedValue(new Error('disk'))
+    jest.spyOn(console, 'log').mockImplementation(() => {})
+    await rebuildAll()
+    expect(syncMatchDb).not.toHaveBeenCalled()
   })
 
   it('skips providers with no registry tournaments', async () => {
