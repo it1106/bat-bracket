@@ -3,6 +3,7 @@
 // The match time is formatted by lib/upcoming-match, shared with the player
 // panel so a match reads the same in both places.
 import { formatMatchTime } from '@/lib/upcoming-match'
+import { countryFromFlagUrl } from './parsers'
 
 // Slot pitch is the vertical distance between two match slots in the first
 // displayed round. A match box measures ~88px (singles) / ~127px (doubles)
@@ -112,7 +113,7 @@ function teamRowHtml(
         // Stamp the country code (player-level, else the team's) so the player
         // search can match a nation by code/name — it's otherwise absent from
         // the bracket text (only encoded in the flag image URL).
-        const country = p.countryCode ?? team?.countryCode ?? ''
+        const country = p.countryCode || countryFromFlagUrl(p.countryFlagUrl) || team?.countryCode || ''
         const countryAttr = country ? ` data-country="${esc(country.toLowerCase())}"` : ''
         // The bracket's click handler only fires on a span carrying an id, and
         // it is what /api/player looks the player up by.

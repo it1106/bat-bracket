@@ -61,6 +61,7 @@ export function parseDraws(json: unknown): DrawInfo[] {
 interface BwfPlayer {
   id?: string | number
   nameDisplay?: string
+  countryCode?: string | null
   countryFlagUrl?: string | null
 }
 
@@ -133,15 +134,25 @@ function formatDuration(raw: string | number | undefined): string | undefined {
   return /^\d+$/.test(trimmed) ? `${trimmed} mins` : trimmed
 }
 
+// The country code in a BWF flag URL (".../flag-circle-svg-custom/LAO.png").
+export function countryFromFlagUrl(url: string | null | undefined): string | undefined {
+  const m = url ? /\/([A-Za-z]{3})\.(?:png|svg)(?:\?.*)?$/.exec(url) : null
+  return m ? m[1].toUpperCase() : undefined
+}
+
 function mapPlayers(team: BwfTeam | undefined): MatchPlayer[] {
   if (!team?.players) return []
-  const country = team.countryCode ?? undefined
+  const teamCountry = team.countryCode ?? undefined
   const teamFlag = team.countryFlagUrl ?? undefined
   return team.players.map((p, i) => {
     // BWF carries the flag URL at the player level for mixed-country doubles,
     // and at the team level for same-country teams; the first player inherits
     // the team flag when absent (same fallback the bracket uses).
     const flag = p.countryFlagUrl ?? (i === 0 ? teamFlag : undefined) ?? undefined
+    // Mixed-country pairs have no team countryCode, so each player's own code
+    // (or the one in their own flag URL) must win; otherwise a country filter
+    // can't find either player.
+    const country = p.countryCode || countryFromFlagUrl(p.countryFlagUrl) || teamCountry
     return {
       name: p.nameDisplay ?? '',
       playerId: String(p.id ?? ''),

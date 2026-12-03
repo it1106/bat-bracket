@@ -233,6 +233,30 @@ describe('parseDayMatches', () => {
     expect(groups[0].matches[0].draw).toBe('BS U13')
   })
 
+  it('gives each player of a mixed-country pair their own country', () => {
+    // BWF leaves team.countryCode empty for a mixed pair and carries the
+    // country only in each player's flag URL (seen: LAO/THA, Woncheon 2026).
+    const flag = (c: string) => `https://img.bwfbadminton.com/image/upload/v2/assets/flag-circle-svg-custom/${c}.png`
+    const m = mkDayMatch({ time: '2026-12-04 09:00:00', court: 'Court 1', id: '1' })
+    m.team1 = {
+      players: [
+        { id: '29768', nameDisplay: 'Bounthavy SAYARATH', countryFlagUrl: flag('LAO') },
+        { id: '18135', nameDisplay: 'Tachatan WORASUPAP', countryFlagUrl: flag('THA') },
+      ],
+    } as unknown as typeof m.team1
+    m.team2 = {
+      players: [
+        { id: '1', nameDisplay: 'A', countryCode: 'KOR' },
+        { id: '2', nameDisplay: 'B' },
+      ],
+      countryCode: 'JPN',
+    } as unknown as typeof m.team2
+    const [match] = parseDayMatches([m])[0].matches
+    expect(match.team1.map((p) => p.country)).toEqual(['LAO', 'THA'])
+    // A player's own code wins over the team's; otherwise the team's applies.
+    expect(match.team2.map((p) => p.country)).toEqual(['KOR', 'JPN'])
+  })
+
   it('extracts HH:MM from production plain-datetime matchTime', () => {
     const groups = parseDayMatches([
       mkDayMatch({ time: '2026-05-19 09:00:00', court: 'Court 1', id: '1' }),
