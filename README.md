@@ -42,7 +42,9 @@ Android.
 Next.js 14 (App Router) · TypeScript · Tailwind CSS · Cheerio for scraping ·
 `playwright-core` + `@sparticuz/chromium` for the BWF pages that need a real
 browser to clear Cloudflare · `web-push` for alerts · PostHog for analytics ·
-Jest + React Testing Library (200+ test files in `__tests__/`).
+Jest + React Testing Library (200+ test files in `__tests__/`) ·
+`better-sqlite3` for a derived match database that the read-only
+`batmatch-db` MCP server exposes to Claude for analysis (see `DEPLOY.md`).
 
 ## Local development
 

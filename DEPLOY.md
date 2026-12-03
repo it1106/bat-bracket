@@ -229,3 +229,35 @@ Then `pm2 reload bat-bracket`. The log line `[push] watcher started` confirms it
   - a follow made in one tournament is watched only there;
   - a follow that names no tournament — "Every tournament" on the bell, matched on the player's name key — is looked for in *every* tournament that could still be playing: listed or discovered, not marked `[done]`, and without the pinned full schedule the app writes once all its days are past. So one such follow, by anyone, is enough to put every live tournament on the once-a-minute list.
   A tournament with no day today costs one cached read. A live one is read once a minute while the warmer only refreshes every four, so a live tournament nobody is viewing can cost about one BAT schedule fetch a minute while such a follow exists. `/bmstats` shows each follow's reach under "Match alerts": `all tournaments` or the tournament's name, and `results only` where the follow asked for the score alone.
+
+## Match DB + `batmatch-db` MCP server (AI analysis)
+
+`.cache/batmatch.db` is a SQLite copy of every finished match the player index
+knows about (tables `tournaments`, `players`, `matches`, `match_sets`,
+`match_players`, view `player_matches`). The app rebuilds it at the end of each
+player-index rebuild (`[match-db] built matches=N` / `unchanged` in
+`pm2 logs`), only when its inputs changed. It is derived data: delete it and it
+comes back on the next rebuild. A build failure logs
+`[match-db] build failed err=...` and never affects the index or the site.
+
+- **Rebuild by hand:** `cd ~/app && npx tsx scripts/build-match-db.ts --force`.
+  The script can't see tournaments still in progress (they live in the app's
+  memory), so prefer letting the app rebuild it; a manual build is replaced by
+  the app's next one.
+- **Native module:** `better-sqlite3` is pinned to **12.4.1**. 13.x needs
+  Node ≥ 22 and 12.11+ ships no Node 20 prebuild, and this box (Node 20, no
+  `make`/`g++`) can't compile one. Upgrade it together with Node.
+
+The MCP server (`mcp/batmatch-db/server.ts`) gives Claude three read-only
+tools: `describe_schema`, `find_player`, `query` (one `SELECT`/`WITH`, ≤ 500
+rows, 5 s, run in a child process under `ulimit -t 6 -d 768 MB`). It runs over
+SSH stdio, so no port is opened. Registered on the Mac with:
+
+```bash
+claude mcp add batmatch-db --scope user -- ssh -o BatchMode=yes -o ConnectTimeout=10 root@172.16.88.198 /usr/bin/node /root/app/node_modules/tsx/dist/cli.mjs /root/app/mcp/batmatch-db/server.ts
+```
+
+Absolute paths on purpose: a non-interactive SSH session starts in `/root`,
+and nothing may print to stdout before the MCP stream (logs go to stderr).
+`tsx` is a devDependency, so keep the deploy's plain `npm install` (no
+`--omit=dev`).
