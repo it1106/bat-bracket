@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   experimental: {
-    serverComponentsExternalPackages: ['playwright-core', '@sparticuz/chromium', 'web-push'],
+    serverComponentsExternalPackages: ['playwright-core', '@sparticuz/chromium', 'web-push', 'better-sqlite3'],
     instrumentationHook: true,
   },
   // Vercel auto-sets VERCEL_ENV at build time but only exposes it server-side.

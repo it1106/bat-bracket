@@ -1,0 +1,130 @@
+import path from 'path'
+
+/** Bump when tables/columns change, so the next sync rebuilds even if the
+ *  match data itself is unchanged. */
+export const MATCH_DB_SCHEMA_VERSION = 1
+
+export function matchDbPath(): string {
+  return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
+}
+
+// A set counts as won only when it was completed: someone reached 21 with a
+// 2-point lead, or 30. A set cut short by retirement is won by nobody.
+const SET_DONE = `(max(s.side1_points, s.side2_points) >= 30
+  OR (max(s.side1_points, s.side2_points) >= 21 AND abs(s.side1_points - s.side2_points) >= 2))`
+const MINE = `(CASE WHEN mp.side = 1 THEN s.side1_points ELSE s.side2_points END)`
+const THEIRS = `(CASE WHEN mp.side = 1 THEN s.side2_points ELSE s.side1_points END)`
+
+export const SCHEMA_SQL = `
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE tournaments (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  name TEXT,
+  start_date TEXT,
+  level INTEGER
+);
+
+CREATE TABLE players (
+  provider TEXT NOT NULL,
+  player_key TEXT NOT NULL,
+  display_name TEXT,
+  club TEXT,
+  country TEXT,
+  linked_key TEXT,
+  PRIMARY KEY (provider, player_key)
+);
+
+CREATE TABLE matches (
+  id INTEGER PRIMARY KEY,
+  provider TEXT NOT NULL,
+  tournament_id TEXT REFERENCES tournaments(id),
+  event_name TEXT,
+  draw TEXT,
+  draw_num TEXT,
+  discipline TEXT,
+  age_group TEXT,
+  round TEXT,
+  date TEXT,
+  scheduled_time TEXT,
+  court TEXT,
+  duration_min INTEGER,
+  winner_side INTEGER,
+  walkover INTEGER NOT NULL DEFAULT 0,
+  retired INTEGER NOT NULL DEFAULT 0,
+  sets_played INTEGER,
+  score_text TEXT
+);
+
+CREATE TABLE match_sets (
+  match_id INTEGER NOT NULL REFERENCES matches(id),
+  set_no INTEGER NOT NULL,
+  side1_points INTEGER,
+  side2_points INTEGER,
+  PRIMARY KEY (match_id, set_no)
+);
+
+CREATE TABLE match_players (
+  match_id INTEGER NOT NULL REFERENCES matches(id),
+  side INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  provider TEXT NOT NULL,
+  player_key TEXT NOT NULL,
+  name TEXT,
+  seed TEXT,
+  club TEXT,
+  country TEXT,
+  PRIMARY KEY (match_id, side, position)
+);
+
+CREATE INDEX idx_match_players_key ON match_players(provider, player_key);
+CREATE INDEX idx_matches_tournament ON matches(tournament_id);
+CREATE INDEX idx_matches_date ON matches(date);
+CREATE INDEX idx_matches_event ON matches(event_name);
+
+CREATE VIEW player_matches AS
+SELECT
+  mp.player_key,
+  mp.provider,
+  mp.name AS player_name,
+  m.id AS match_id,
+  m.tournament_id,
+  t.name AS tournament_name,
+  m.date,
+  m.event_name,
+  m.discipline,
+  m.age_group,
+  m.round,
+  CASE WHEN m.winner_side = mp.side THEN 1 ELSE 0 END AS won,
+  m.walkover,
+  m.retired,
+  (SELECT group_concat(o.name, ' / ') FROM match_players o
+     WHERE o.match_id = m.id AND o.side = mp.side AND o.position <> mp.position) AS partner_names,
+  (SELECT group_concat(o.name, ' / ') FROM match_players o
+     WHERE o.match_id = m.id AND o.side <> mp.side) AS opponent_names,
+  (SELECT group_concat(o.player_key, ' / ') FROM match_players o
+     WHERE o.match_id = m.id AND o.side <> mp.side) AS opponent_keys,
+  (SELECT count(*) FROM match_sets s
+     WHERE s.match_id = m.id AND ${SET_DONE} AND ${MINE} > ${THEIRS}) AS sets_won,
+  (SELECT count(*) FROM match_sets s
+     WHERE s.match_id = m.id AND ${SET_DONE} AND ${MINE} < ${THEIRS}) AS sets_lost,
+  (SELECT coalesce(sum(${MINE}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_won,
+  (SELECT coalesce(sum(${THEIRS}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_lost,
+  m.duration_min
+FROM match_players mp
+JOIN matches m ON m.id = mp.match_id
+LEFT JOIN tournaments t ON t.id = m.tournament_id;
+`
+
+/** Conventions the AI needs before writing SQL. Returned by describe_schema. */
+export const SCHEMA_NOTES = `BATMatch match database — conventions:
+- provider: 'bat' = Badminton Association of Thailand (junior/national, names mostly Thai); 'bwf' = BWF international events. The same person can appear under both; players.linked_key holds their key on the other provider when known.
+- player_key is the player's slug (also the /player/<slug> URL on batmatch.app). Names are often Thai: call find_player first to get the right key, then filter by provider + player_key.
+- One row per match in matches; match_players has one row per player (side 1 or 2, position 0/1 for doubles partners); match_sets has the points per set.
+- discipline: MS, WS, MD, WD, XD (BAT boys/girls events are mapped: BS->MS, GS->WS, BD->MD, GD->WD). age_group: 'U13', 'U15', 'U17', 'U19'... or NULL for open events.
+- round: R256, R128, R64, R32, R16, QF, SF, Final, or RR (group / round-robin / unknown).
+- date is ISO YYYY-MM-DD (match day); tournaments.start_date is the first day. duration_min may be NULL.
+- winner_side is 1 or 2. walkover=1 means no play (no sets). retired=1 means a player retired; the last set may be incomplete.
+- player_matches is a ready-made view: one row per player per match, with won (0/1), partner/opponent names, sets_won/sets_lost (completed sets only) and points_won/points_lost. Prefer it for player questions.
+- Only finished matches (a winner, walkover or retirement) are stored.`
