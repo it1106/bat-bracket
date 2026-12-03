@@ -122,7 +122,7 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - provider: 'bat' = Badminton Association of Thailand (junior/national, names mostly Thai); 'bwf' = BWF international events. The same person can appear under both; players.linked_key holds their key on the other provider when known.
 - player_key is the player's slug (also the /player/<slug> URL on batmatch.app). Names are often Thai: call find_player first to get the right key, then filter by provider + player_key.
 - One row per match in matches; match_players has one row per player (side 1 or 2, position 0/1 for doubles partners); match_sets has the points per set.
-- discipline: MS, WS, MD, WD, XD (BAT boys/girls events are mapped: BS->MS, GS->WS, BD->MD, GD->WD). age_group: 'U13', 'U15', 'U17', 'U19'... or NULL for open events.
+- discipline: MS, WS, MD, WD, XD (BAT boys/girls events are mapped: BS->MS, GS->WS, BD->MD, GD->WD). age_group: 'U11', 'U13', 'U15', 'U17', 'U19' for junior events; NULL for open, veteran (e.g. 'MS30-34') and other events — event_name always has the full label.
 - round: R256, R128, R64, R32, R16, QF, SF, Final, or RR (group / round-robin / unknown).
 - date is ISO YYYY-MM-DD (match day); tournaments.start_date is the first day. duration_min may be NULL.
 - winner_side is 1 or 2. walkover=1 means no play (no sets). retired=1 means a player retired; the last set may be incomplete.
