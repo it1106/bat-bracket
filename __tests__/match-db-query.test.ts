@@ -3,10 +3,10 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { writeMatchDb } from '@/lib/match-db/build'
-import { MatchDbReader, QueryRejected } from '@/lib/match-db/query'
+import { MatchDbReader, QueryRejected, startQueryRunner, MAX_CELL_CHARS } from '@/lib/match-db/query'
 import { SCHEMA_NOTES } from '@/lib/match-db/schema'
 import { nameToSlug } from '@/lib/playerIndex'
-import { fixtureInputs, match, SEEDED, SEEDED_PLAIN } from '../fixtures/matchDbFixtures'
+import { fixtureInputs, match, tournament, SEEDED, SEEDED_PLAIN } from '../fixtures/matchDbFixtures'
 
 function buildInto(file: string, extraMatches = 0): void {
   const { bat, bwf } = fixtureInputs()
@@ -74,6 +74,32 @@ describe('MatchDbReader', () => {
     expect(Date.now() - started).toBeLessThan(7000)
   }, 15000)
 
+  test('a runaway query dies on its own even if the parent never kills it', async () => {
+    const child = startQueryRunner()
+    const exited = new Promise<{ code: number | null; signal: string | null }>(res => child.once('exit', (code, signal) => res({ code, signal })))
+    child.send({ file, sql: 'WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c', params: [], maxRows: 500 })
+    const started = Date.now()
+    const r = await exited
+    expect(r.code === 0 && r.signal === null).toBe(false)
+    expect(Date.now() - started).toBeLessThan(10000)
+  }, 15000)
+
+  test('a huge string fails instead of exhausting memory', async () => {
+    await expect(reader.query("SELECT printf('%.*c', 500000000, 'x')")).rejects.toThrow(/memory|too big|exited/i)
+  }, 15000)
+
+  test('long cells are cut and flagged', async () => {
+    const r = await reader.query("SELECT printf('%.*c', 100000, 'x') AS s")
+    expect(String(r.rows[0][0]).length).toBeLessThanOrEqual(MAX_CELL_CHARS + 40)
+    expect(r.truncated).toBe(true)
+  })
+
+  test('total result size is capped', async () => {
+    const r = await reader.query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT printf('%.*c', 60000, 'x') FROM n")
+    expect(r.truncated).toBe(true)
+    expect(r.rows.length).toBeLessThan(200)
+  })
+
   test('reports SQL errors', async () => {
     await expect(reader.query('SELECT nope FROM matches')).rejects.toThrow(/no such column/)
   })
@@ -104,6 +130,23 @@ describe('MatchDbReader', () => {
     expect(byName.matches).toMatchObject({ type: 'table', rows: 3 })
     expect(byName.player_matches).toMatchObject({ type: 'view', rows: 10 })
     expect(byName.matches.columns).toEqual(expect.arrayContaining([{ name: 'winner_side', type: 'INTEGER' }]))
+  })
+})
+
+describe('names with odd spacing', () => {
+  test('findPlayer matches names stored with double spaces', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-sp-'))
+    const file = path.join(dir, 'batmatch.db')
+    const t = tournament('T-SP', 'Spacing Open', '2026-08-01', [match({
+      draw: 'WS', eventName: 'WS-U19', winner: 2, scores: [{ t1: 10, t2: 21 }, { t1: 12, t2: 21 }],
+      team1: [{ name: 'ธนากร  จันทร์แท่น', playerId: 'b5' }], team2: [{ name: 'Jaleesa KINSEY  CONDEZ', playerId: 'b6' }],
+    })])
+    writeMatchDb(file, { byProvider: { bwf: [t] }, levels: {}, links: [], sourceVersion: 'sv' })
+    const reader = new MatchDbReader(file)
+    expect(reader.findPlayer('ธนากร จันทร์แท่น')).toEqual([expect.objectContaining({ name: 'ธนากร จันทร์แท่น' })])
+    expect(reader.findPlayer('kinsey condez')).toEqual([expect.objectContaining({ name: 'Jaleesa KINSEY CONDEZ' })])
+    reader.close()
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })
 

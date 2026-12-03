@@ -219,9 +219,10 @@ export async function rebuildAll(opts?: { ensureDay?: EnsureDay; activeData?: Ma
     }
 
     // Match DB for AI analysis (lib/match-db). Skipped when a provider's
-    // inputs could not be collected, so a transient failure never produces a
-    // DB missing a provider. syncMatchDb never throws.
-    if (!collectFailed) {
+    // inputs could not be collected or came back empty, so a transient failure
+    // never replaces the DB with one missing a provider (the index keeps its
+    // previous copy in the same case). syncMatchDb never throws.
+    if (!collectFailed && PROVIDERS.every(p => (inputsByProvider[p as MatchDbProvider]?.length ?? 0) > 0)) {
       const db = await syncMatchDb(inputsByProvider)
       console.log(`[match-db] ${db.status}${db.status === 'built' ? ` matches=${db.matches}` : ''}`)
     }

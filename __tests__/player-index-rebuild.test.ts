@@ -43,14 +43,26 @@ describe('rebuildAll', () => {
   })
 
   it('syncs the match DB with each provider\'s collected inputs', async () => {
+    ;(listAllTournaments as jest.Mock).mockReturnValue([{ id: 'ID1', provider: 'bat', done: false }, { id: 'ID2', provider: 'bwf', done: false }])
+    ;(readFullCache as jest.Mock).mockResolvedValue({ days: [], groups: [], currentDate: '2026-05-01' })
+    ;(readClubsCache as jest.Mock).mockResolvedValue({})
+    ;(readIndexCache as jest.Mock).mockResolvedValue(null)
+    await rebuildAll()
+    expect(syncMatchDb).toHaveBeenCalledTimes(1)
+    expect(syncMatchDb).toHaveBeenCalledWith({
+      bat: [expect.objectContaining({ tournamentId: 'ID1' })],
+      bwf: [expect.objectContaining({ tournamentId: 'ID2' })],
+    })
+  })
+
+  it('does not sync the match DB when a provider has no tournaments (keeps the previous DB, like the index)', async () => {
     ;(listAllTournaments as jest.Mock).mockReturnValue([{ id: 'ID1', provider: 'bat', done: false }])
     ;(readFullCache as jest.Mock).mockImplementation(async (id: string) =>
       id === 'ID1' ? { days: [], groups: [], currentDate: '2026-05-01' } : null)
     ;(readClubsCache as jest.Mock).mockResolvedValue({})
     ;(readIndexCache as jest.Mock).mockResolvedValue(null)
     await rebuildAll()
-    expect(syncMatchDb).toHaveBeenCalledTimes(1)
-    expect(syncMatchDb).toHaveBeenCalledWith({ bat: [expect.objectContaining({ tournamentId: 'ID1' })], bwf: [] })
+    expect(syncMatchDb).not.toHaveBeenCalled()
   })
 
   it('does not sync the match DB when collecting a provider fails', async () => {

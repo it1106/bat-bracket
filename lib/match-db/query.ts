@@ -1,11 +1,20 @@
 import Database from 'better-sqlite3'
-import { fork } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { matchDbPath, SCHEMA_NOTES } from './schema'
 
 export const MAX_ROWS = 500
 export const QUERY_TIMEOUT_MS = 5000
+export const MAX_CELL_CHARS = 65536
+export const MAX_RESULT_CHARS = 5_000_000
+const CHILD_CPU_SECONDS = 6
+const CHILD_JS_HEAP_MB = 256
+// Data-segment limit (KB). Enforced by Linux (the server); macOS ignores it,
+// hence the 2>/dev/null. A runaway SQLite allocation then fails with "out of
+// memory" inside the child instead of growing the host's memory use.
+const CHILD_DATA_KB = 768 * 1024
 
 export class QueryRejected extends Error {
   constructor(message: string) { super(message); this.name = 'QueryRejected' }
@@ -17,6 +26,21 @@ export interface SchemaDescription { builtAt: string; sourceVersion: string; tab
 export interface PlayerHit { provider: string; playerKey: string; name: string; club: string | null; country: string | null; matches: number }
 
 const RUNNER = path.join(__dirname, 'query-runner.cjs')
+
+/** Starts one query child under kernel limits, so it cannot outlive a dead
+ *  parent (CPU-time rlimit: the parent's timer only works while the parent
+ *  lives) or grow without bound (data-segment rlimit + V8 heap cap).
+ *  Low CPU priority so it never competes with the site. */
+export function startQueryRunner(): ChildProcess {
+  const child = spawn('/bin/sh', ['-c', `ulimit -t ${CHILD_CPU_SECONDS}; ulimit -d ${CHILD_DATA_KB} 2>/dev/null; exec "$0" --max-old-space-size=${CHILD_JS_HEAP_MB} "$1"`, process.execPath, RUNNER], {
+    // stderr ignored too: a child killed by its heap cap dumps a V8 stack.
+    // The parent reports why it ended.
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    serialization: 'advanced',
+  })
+  try { if (child.pid) os.setPriority(child.pid, 10) } catch { /* not permitted: fine */ }
+  return child
+}
 
 /** Strips comments and one trailing semicolon, then allows exactly one
  *  statement that starts with SELECT or WITH. The runner still checks that
@@ -102,7 +126,7 @@ export class MatchDbReader {
     const body = checkReadOnlySql(sql)
     this.handle() // missing-file error, same message as the other calls
     return new Promise<QueryResult>((resolve, reject) => {
-      const child = fork(RUNNER, [], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], serialization: 'advanced' })
+      const child = startQueryRunner()
       let settled = false
       const finish = (fn: () => void) => { if (!settled) { settled = true; clearTimeout(timer); fn() } }
       const timer = setTimeout(() => {
@@ -117,8 +141,12 @@ export class MatchDbReader {
         })
       })
       child.once('error', err => finish(() => reject(err)))
-      child.once('exit', code => finish(() => reject(new Error(`query process exited (${code}) without a result`))))
-      child.send({ file: this.file, sql: body, params, maxRows: MAX_ROWS })
+      child.once('exit', (code, signal) => finish(() => reject(new Error(
+        `query process exited (${signal ?? code}) without a result — probably too much memory or CPU; aggregate more or add a LIMIT`))))
+      child.send({
+        file: this.file, sql: body, params, maxRows: MAX_ROWS,
+        maxCellChars: MAX_CELL_CHARS, maxResultChars: MAX_RESULT_CHARS,
+      })
     })
   }
 }

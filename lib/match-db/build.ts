@@ -98,7 +98,8 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
                   const key = nameToSlug(p.name)
                   if (!key) return
                   const club = p.playerId ? t.clubs[p.playerId] ?? null : null
-                  const name = stripSeed(p.name)
+                  // Collapse inner whitespace: upstream names sometimes carry double spaces.
+                  const name = stripSeed(p.name).replace(/\s+/g, ' ')
                   insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null)
                   let acc = accs.get(key)
                   if (!acc) { acc = { names: new Map(), clubs: new Map(), country: null }; accs.set(key, acc) }
