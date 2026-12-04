@@ -1,7 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import type { MatchesData } from '@/lib/types'
+import type { BracketRound, MatchesData, MatchPlayer } from '@/lib/types'
 import { buildLiveSchedule, filterLiveSchedule, readLiveSchedule, writeLiveSchedule, liveSchedulePath } from '@/lib/match-db/live'
 import { nameToSlug } from '@/lib/playerIndex'
 import { match } from '../fixtures/matchDbFixtures'
@@ -114,5 +114,68 @@ describe('live schedule file', () => {
 
   test('sits next to the match DB', () => {
     expect(liveSchedulePath('/x/y/batmatch.db')).toBe('/x/y/live-schedule.json')
+  })
+})
+
+describe('buildLiveSchedule with brackets', () => {
+  const p = (playerId: string, name: string): MatchPlayer => ({ playerId, name })
+  const slot = (a: MatchPlayer[], b: MatchPlayer[], winner: 1 | 2 | null = null, extra: object = {}) =>
+    ({ teams: [a, b] as [MatchPlayer[], MatchPlayer[]], seeds: [undefined, undefined] as [undefined, undefined], winner, scores: [], walkover: false, retired: false, ...extra })
+  const RAVIN = [p('1', 'Ravin CHUCHAISRI'), p('2', 'Shuwichak MEECHAI')]
+  const KOR = [p('3', 'Do Yeol CHOI'), p('4', 'LIM Hyun Woo')]
+  const JPN = [p('5', 'Hikari KAWAKAMI'), p('6', 'Soma YOSHIMURA')]
+  const KOR2 = [p('7', 'LEE Joo Won'), p('8', 'PARK Geon Hui')]
+  const MAS = [p('9', 'Yeo JULIUS'), p('10', 'Suhaime SHAHADZRYL')]
+  const KOR3 = [p('11', 'AN Da El'), p('12', 'BAE Jun Yeop')]
+  // R16: Ravin beat KOR, JPN v KOR2 not played yet, MAS beat ?, KOR3 v nobody known.
+  const rounds: BracketRound[] = [
+    { name: 'R16', matches: [slot(RAVIN, KOR, 1), slot(JPN, KOR2), slot(MAS, [p('13', 'Q R')], 1), slot(KOR3, [p('14', 'S T')], 1)] },
+    { name: 'QF', matches: [slot(RAVIN, []), slot(MAS, KOR3)] },
+    { name: 'SF', matches: [slot([], [])] },
+  ]
+  const t = { id: 'T-BWF', provider: 'bwf' as const, name: 'Woncheon',
+    data: data([['2026-12-04', '2026-12-04']], '2026-12-04', []), brackets: [{ drawNum: '13', drawName: 'MD U15', rounds }] }
+
+  test('undecided bracket matches with a known side are listed as not scheduled', () => {
+    const s = buildLiveSchedule([t], '2026-12-04')
+    expect(s.matches.map(m => [m.round, m.status, m.side1.map(x => x.name).join('/'), m.side2.map(x => x.name).join('/')])).toEqual([
+      ['R16', 'not_scheduled', 'Hikari KAWAKAMI/Soma YOSHIMURA', 'LEE Joo Won/PARK Geon Hui'],
+      ['QF', 'not_scheduled', 'Ravin CHUCHAISRI/Shuwichak MEECHAI', ''],
+      ['QF', 'not_scheduled', 'Yeo JULIUS/Suhaime SHAHADZRYL', 'AN Da El/BAE Jun Yeop'],
+    ])
+    expect(s.matches[0]).toMatchObject({ provider: 'bwf', event_name: 'MD U15', discipline: 'MD', age_group: 'U15', date: null, scheduled_time: null, court: null, source: 'bracket' })
+  })
+
+  test('an open slot says which match its player comes from', () => {
+    const qf = buildLiveSchedule([t], '2026-12-04').matches.find(m => m.round === 'QF' && m.side2.length === 0)!
+    expect(qf.side2_from).toEqual({
+      side1: JPN.map(x => expect.objectContaining({ name: x.name })),
+      side2: KOR2.map(x => expect.objectContaining({ name: x.name })),
+    })
+    expect(qf.side1_from).toBeUndefined()
+  })
+
+  test('a match already in the order of play is not listed twice', () => {
+    const scheduled = match({ draw: 'MD U15', round: 'QF', winner: null, scheduledTime: '2026-12-05 10:00:00',
+      team1: MAS, team2: KOR3 })
+    const withSchedule = { ...t, data: data([['2026-12-05', '2026-12-05']], '2026-12-05', [scheduled]) }
+    const s = buildLiveSchedule([withSchedule], '2026-12-04')
+    const qfs = s.matches.filter(m => m.side1.some(x => x.name === 'Yeo JULIUS'))
+    expect(qfs.map(m => [m.status, m.source, m.scheduled_time])).toEqual([['scheduled', 'schedule', '10:00']])
+  })
+
+  test('a BAT bracket footer time and date makes the match scheduled', () => {
+    const bat = { ...t, provider: 'bat' as const, brackets: [{ drawNum: '1', drawName: 'BD U15', rounds: [
+      { name: 'Quarter final', matches: [slot(RAVIN, JPN, null, { date: '5/12/2569', time: '09:30', court: 'Court 3' })] },
+    ] }] }
+    expect(buildLiveSchedule([bat], '2026-12-04').matches[0]).toMatchObject({
+      round: 'QF', status: 'scheduled', date: '2026-12-05', scheduled_time: '09:30', court: 'Court 3', source: 'bracket',
+    })
+  })
+
+  test('player filter finds a player waiting in a slot\'s feeder match', () => {
+    const s = buildLiveSchedule([t], '2026-12-04')
+    expect(filterLiveSchedule(s, { player: 'KAWAKAMI' }).map(m => m.round)).toEqual(['R16', 'QF'])
+    expect(filterLiveSchedule(s, { status: 'not_scheduled' })).toHaveLength(3)
   })
 })

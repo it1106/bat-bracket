@@ -66,15 +66,17 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?:
   }, ({ sql, params }) => run(() => reader.query(sql, params ?? [])))
 
   server.registerTool('live_schedule', {
-    description: 'Matches of tournaments being played now, from today on: scheduled (not played yet), in_progress or finished, '
-      + 'with court, time, round and both sides. Use it for upcoming match-ups ("who does X play next", "when is the R16"): '
-      + 'the match database holds finished matches only and is rebuilt at most hourly. Refreshed every few minutes; ageMinutes '
-      + 'says how old it is. BWF publishes each day\'s order of play shortly before; a BAT tournament shows its current day only. '
-      + 'Each player carries player_key, the same key as in the database, so past meetings can be looked up with query.',
+    description: 'Matches of tournaments being played now, from today on: scheduled (in the order of play), in_progress, '
+      + 'finished, or not_scheduled (a match-up the published bracket already shows but the order of play does not list yet: '
+      + 'no date, time or court). Use it for upcoming match-ups ("who does X play next", "when is the QF"): the match database '
+      + 'holds finished matches only and is rebuilt at most hourly. source says where a match came from (schedule or bracket). '
+      + 'An open bracket slot has an empty side and side1_from/side2_from: the match whose winner fills it. Refreshed every few '
+      + 'minutes; ageMinutes says how old it is. Each player carries player_key, the same key as in the database, so past '
+      + 'meetings can be looked up with query.',
     inputSchema: {
       player: z.string().optional().describe('Part of a player name (Thai or English, case-insensitive), or an exact player_key'),
       tournament: z.string().optional().describe('Part of the tournament name or id'),
-      status: z.enum(['scheduled', 'in_progress', 'finished']).optional().describe('Only matches with this status'),
+      status: z.enum(['scheduled', 'in_progress', 'finished', 'not_scheduled']).optional().describe('Only matches with this status'),
       limit: z.number().int().min(1).max(500).optional().describe('Maximum matches, default 100'),
     },
     annotations: { ...READ_ONLY, idempotentHint: false },

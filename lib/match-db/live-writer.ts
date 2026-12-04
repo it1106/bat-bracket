@@ -1,14 +1,63 @@
+import { cache as bracketCache, makeBracketKey, rawHtmlCache, refreshBracketForResult } from '@/lib/bracket-cache'
 import { readClubsCache } from '@/lib/clubs-cache'
+import { getCached as getCachedDraws } from '@/lib/draws-cache'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { getMatchesFull } from '@/lib/matches-full-memcache'
+import { isResolvedMatch } from '@/lib/playerIndex'
+import { parseBracketRounds } from '@/lib/scraper'
 import { getTodayIso } from '@/lib/today'
 import { listAllTournaments, resolveRef } from '@/lib/tournaments-registry'
+import type { BracketRound, MatchesData } from '@/lib/types'
+import { parseBkRounds } from './bk-rounds'
 import { buildLiveSchedule, liveSchedulePath, writeLiveSchedule, type LiveTournament } from './live'
 import { matchDbPath } from './schema'
 
+// Parsed rounds per bracket key, reused until the cached HTML changes: a
+// bracket is ~100 KB of markup and a live tournament has dozens of draws.
+const parsedRounds = new Map<string, { html: string; rounds: BracketRound[] }>()
+
+/** A draw's bracket as rounds, from the bracket cache only (never fetched
+ *  here). BAT's raw page when held, else the app's rendered bracket (BWF, and
+ *  BAT's legacy draws). */
+export function bracketRoundsFor(guid: string, drawNum: string): BracketRound[] {
+  const key = makeBracketKey(guid, drawNum)
+  const raw = rawHtmlCache.get(key)
+  const rendered = bracketCache.get(key)?.bracket.html
+  const html = raw || rendered || ''
+  if (!html) return []
+  const hit = parsedRounds.get(key)
+  if (hit && hit.html === html) return hit.rounds
+  let rounds = raw ? parseBracketRounds(raw) : []
+  if (!rounds.length && rendered) rounds = parseBkRounds(rendered)
+  parsedRounds.set(key, { html, rounds })
+  return rounds
+}
+
+const idsKey = (ids: string[]) => ids.filter(Boolean).slice().sort().join(',')
+
+/** Asks for a fresh copy of each bracket that still shows as unplayed a match
+ *  the schedule has a result for, so the next round's pairing follows the
+ *  score. refreshBracketForResult asks once per match, which bounds the cost
+ *  at one fetch per finished match. */
+function refreshLaggingBrackets(guid: string, data: MatchesData, brackets: NonNullable<LiveTournament['brackets']>): void {
+  const byDraw = new Map(brackets.map(b => [b.drawNum, b.rounds]))
+  for (const g of data.groups || []) {
+    for (const m of g.matches || []) {
+      if (!m.drawNum || !isResolvedMatch(m)) continue
+      const rounds = byDraw.get(m.drawNum)
+      if (!rounds) continue
+      const key = idsKey([...(m.team1 || []), ...(m.team2 || [])].map(p => p.playerId))
+      if (!key) continue
+      const lagging = rounds.some(r => r.matches.some(s => !s.winner && idsKey([...s.teams[0], ...s.teams[1]].map(p => p.playerId)) === key))
+      if (lagging) refreshBracketForResult(guid, m.drawNum, key)
+    }
+  }
+}
+
 /** Writes the live schedule (lib/match-db/live) for the tournaments the
- *  schedule warmer just refreshed, from the schedules already in memory: it
- *  asks BAT and BWF for nothing. Written every pass, even empty, so a finished
+ *  schedule warmer just refreshed, from the schedules and brackets already in
+ *  memory. The only upstream request it can cause is a bracket refresh for a
+ *  result the bracket lacks (refreshLaggingBrackets), picked up next pass. Written every pass, even empty, so a finished
  *  tournament drops out. Never throws. */
 export async function refreshLiveSchedule(warmedIds: string[], file = liveSchedulePath(matchDbPath())): Promise<number | null> {
   try {
@@ -23,7 +72,11 @@ export async function refreshLiveSchedule(warmedIds: string[], file = liveSchedu
       if (!data) continue
       const provider = resolveRef(id)?.provider === 'bwf' ? 'bwf' : 'bat'
       const clubs = provider === 'bat' ? (await readClubsCache(id).catch(() => null)) ?? undefined : undefined
-      tournaments.push({ id, provider, name: names.get(id.toUpperCase()) || id, data, clubs })
+      const brackets = (getCachedDraws(id)?.draws ?? [])
+        .map(d => ({ drawNum: d.drawNum, drawName: d.name, rounds: bracketRoundsFor(id, d.drawNum) }))
+        .filter(b => b.rounds.length)
+      refreshLaggingBrackets(id, data, brackets)
+      tournaments.push({ id, provider, name: names.get(id.toUpperCase()) || id, data, clubs, brackets })
     }
     const schedule = buildLiveSchedule(tournaments, getTodayIso())
     writeLiveSchedule(file, schedule)

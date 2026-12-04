@@ -1,5 +1,6 @@
 // Live schedule: today's and later matches of tournaments still being played,
-// scheduled, on court or just finished. The match DB holds finished matches
+// scheduled, on court or just finished, plus the match-ups their published
+// brackets already show but the order of play does not list yet. The match DB holds finished matches
 // only and is rebuilt at most hourly, so it cannot answer "who does X play
 // next". The app's schedule warmer (instrumentation.ts) writes this snapshot
 // every few minutes from schedules it has already fetched, and the
@@ -10,11 +11,13 @@
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import type { MatchEntry, MatchesData } from '../types'
+import type { BracketRound, MatchEntry, MatchesData, MatchPlayer } from '../types'
 import { isResolvedMatch, nameToSlug, normalizeRound, stripSeed } from '../playerIndex'
 import { parseEventLabel, seedOf } from './build'
 
-export type LiveStatus = 'scheduled' | 'in_progress' | 'finished'
+/** not_scheduled: the bracket has the match-up (or one side of it) but no
+ *  time or court yet. */
+export type LiveStatus = 'scheduled' | 'in_progress' | 'finished' | 'not_scheduled'
 
 export interface LivePlayer {
   name: string
@@ -41,6 +44,11 @@ export interface LiveMatch {
   side2: LivePlayer[]
   winner_side: 1 | 2 | null
   score_text: string | null
+  /** schedule: the order of play. bracket: the draw, for a match-up the order of play does not list. */
+  source: 'schedule' | 'bracket'
+  /** For an open bracket slot: the match whose winner fills it. */
+  side1_from?: { side1: LivePlayer[]; side2: LivePlayer[] }
+  side2_from?: { side1: LivePlayer[]; side2: LivePlayer[] }
 }
 
 export interface LiveSchedule {
@@ -55,6 +63,8 @@ export interface LiveTournament {
   data: MatchesData
   /** BAT player id -> club */
   clubs?: Record<string, string>
+  /** The tournament's draws as their brackets show them (lib/scraper parseBracketRounds, ./bk-rounds). */
+  brackets?: Array<{ drawNum: string; drawName: string; rounds: BracketRound[] }>
 }
 
 const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/
@@ -62,6 +72,28 @@ const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2})/
 function timeOf(raw?: string): string | null {
   const m = /(\d{1,2}):(\d{2})/.exec(raw || '')
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null
+}
+
+function livePlayers(team: MatchPlayer[] | undefined, clubs: Record<string, string> | undefined, rowSeed?: string): LivePlayer[] {
+  return (team || [])
+    .filter(p => p.name && nameToSlug(p.name))
+    .map((p, i) => ({
+      name: stripSeed(p.name).replace(/\s+/g, ' '),
+      player_key: nameToSlug(p.name),
+      seed: seedOf(p.name) ?? (i === 0 && rowSeed ? rowSeed : null),
+      club: (p.playerId && clubs?.[p.playerId]) || null,
+      country: p.country ?? null,
+    }))
+}
+
+const matchUpKey = (a: LivePlayer[], b: LivePlayer[]) => [...a, ...b].map(p => p.player_key).sort().join('|')
+
+/** "20/6/2569" (BAT, Buddhist era) -> "2026-06-20". */
+function isoFromBatDate(raw?: string): string | null {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((raw || '').trim())
+  if (!m) return null
+  const year = Number(m[3]) > 2400 ? Number(m[3]) - 543 : Number(m[3])
+  return `${year}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
 }
 
 function statusOf(m: MatchEntry): LiveStatus {
@@ -83,15 +115,6 @@ export function buildLiveSchedule(tournaments: LiveTournament[], todayIso: strin
         const status = statusOf(m)
         const label = m.eventName || m.draw || ''
         const { discipline, ageGroup } = parseEventLabel(label)
-        const side = (team: MatchEntry['team1']): LivePlayer[] => (team || [])
-          .filter(p => p.name && nameToSlug(p.name))
-          .map(p => ({
-            name: stripSeed(p.name).replace(/\s+/g, ' '),
-            player_key: nameToSlug(p.name),
-            seed: seedOf(p.name),
-            club: (p.playerId && t.clubs?.[p.playerId]) || null,
-            country: p.country ?? null,
-          }))
         const scores = m.scores || []
         matches.push({
           provider: t.provider,
@@ -105,18 +128,70 @@ export function buildLiveSchedule(tournaments: LiveTournament[], todayIso: strin
           age_group: ageGroup,
           round: normalizeRound(m.round),
           status,
-          side1: side(m.team1),
-          side2: side(m.team2),
+          side1: livePlayers(m.team1, t.clubs),
+          side2: livePlayers(m.team2, t.clubs),
           winner_side: status === 'finished' ? m.winner : null,
           score_text: scores.map(s => `${s.t1}-${s.t2}`).join(' ') || null,
+          source: 'schedule',
         })
       }
     }
+    matches.push(...bracketMatchUps(t, todayIso, new Set(matches
+      .filter(m => m.tournament_id === t.id.toUpperCase())
+      .map(m => matchUpKey(m.side1, m.side2)))))
   }
-  matches.sort((a, b) => (a.date || '').localeCompare(b.date || '')
+  // Undated bracket match-ups last, in bracket order (the sort is stable).
+  matches.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')
     || (a.scheduled_time || '99:99').localeCompare(b.scheduled_time || '99:99')
     || a.tournament_name.localeCompare(b.tournament_name))
   return { generatedAt: now.toISOString(), matches }
+}
+
+/** Undecided bracket matches with at least one side known, except those the
+ *  order of play already lists (`listed`: their match-up keys). */
+function bracketMatchUps(t: LiveTournament, todayIso: string, listed: Set<string>): LiveMatch[] {
+  const out: LiveMatch[] = []
+  for (const draw of t.brackets || []) {
+    const { discipline, ageGroup } = parseEventLabel(draw.drawName)
+    draw.rounds.forEach((round, r) => round.matches.forEach((slot, i) => {
+      if (slot.winner) return
+      const side1 = livePlayers(slot.teams[0], t.clubs, slot.seeds[0])
+      const side2 = livePlayers(slot.teams[1], t.clubs, slot.seeds[1])
+      if (!side1.length && !side2.length) return
+      if (side1.length && side2.length && listed.has(matchUpKey(side1, side2))) return
+      const date = isoFromBatDate(slot.date)
+      if (date && date < todayIso) return
+      const time = timeOf(slot.time)
+      const from = (j: 0 | 1) => {
+        const feeder = draw.rounds[r - 1]?.matches[2 * i + j]
+        if (!feeder || feeder.winner || (!feeder.teams[0].length && !feeder.teams[1].length)) return undefined
+        return { side1: livePlayers(feeder.teams[0], t.clubs, feeder.seeds[0]), side2: livePlayers(feeder.teams[1], t.clubs, feeder.seeds[1]) }
+      }
+      const side1From = side1.length ? undefined : from(0)
+      const side2From = side2.length ? undefined : from(1)
+      out.push({
+        provider: t.provider,
+        tournament_id: t.id.toUpperCase(),
+        tournament_name: t.name,
+        date,
+        scheduled_time: time,
+        court: slot.court || null,
+        event_name: draw.drawName,
+        discipline,
+        age_group: ageGroup,
+        round: normalizeRound(round.name),
+        status: date && time ? 'scheduled' : 'not_scheduled',
+        side1,
+        side2,
+        winner_side: null,
+        score_text: null,
+        source: 'bracket',
+        ...(side1From && { side1_from: side1From }),
+        ...(side2From && { side2_from: side2From }),
+      })
+    }))
+  }
+  return out
 }
 
 export interface LiveFilter {
@@ -137,7 +212,9 @@ export function filterLiveSchedule(s: LiveSchedule, f: LiveFilter): LiveMatch[] 
   return s.matches.filter(m => {
     if (f.status && m.status !== f.status) return false
     if (tournament && !norm(m.tournament_name).includes(tournament) && !m.tournament_id.toLowerCase().includes(tournament)) return false
-    if (player && ![...m.side1, ...m.side2].some(p => norm(p.name).includes(player) || p.player_key === f.player!.trim())) return false
+    const everyone = [m.side1, m.side2, m.side1_from?.side1, m.side1_from?.side2, m.side2_from?.side1, m.side2_from?.side2]
+      .flatMap(x => x ?? [])
+    if (player && !everyone.some(p => norm(p.name).includes(player) || p.player_key === f.player!.trim())) return false
     return true
   }).slice(0, limit)
 }
