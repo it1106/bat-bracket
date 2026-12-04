@@ -12,6 +12,7 @@ import { z } from 'zod'
 // Relative, not @/: tsx reads tsconfig paths from the working directory, and
 // over SSH that is /root, not the app.
 import { MatchDbReader, MAX_ROWS, QUERY_TIMEOUT_MS } from '../../lib/match-db/query'
+import { filterLiveSchedule, liveSchedulePath, readLiveSchedule } from '../../lib/match-db/live'
 
 /** BATMATCH_DB, else the repo's .cache/batmatch.db located from this file,
  *  so the server works whatever directory SSH starts it in. */
@@ -31,7 +32,8 @@ async function run(fn: () => unknown | Promise<unknown>): Promise<ToolResult> {
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
-export function createBatmatchDbServer(reader: MatchDbReader): McpServer {
+export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?: string } = {}): McpServer {
+  const liveFile = opts.liveFile ?? liveSchedulePath(serverDbPath())
   const server = new McpServer({ name: 'batmatch-db', version: '1.0.0' })
 
   server.registerTool('describe_schema', {
@@ -62,6 +64,27 @@ export function createBatmatchDbServer(reader: MatchDbReader): McpServer {
     },
     annotations: READ_ONLY,
   }, ({ sql, params }) => run(() => reader.query(sql, params ?? [])))
+
+  server.registerTool('live_schedule', {
+    description: 'Matches of tournaments being played now, from today on: scheduled (not played yet), in_progress or finished, '
+      + 'with court, time, round and both sides. Use it for upcoming match-ups ("who does X play next", "when is the R16"): '
+      + 'the match database holds finished matches only and is rebuilt at most hourly. Refreshed every few minutes; ageMinutes '
+      + 'says how old it is. BWF publishes each day\'s order of play shortly before; a BAT tournament shows its current day only. '
+      + 'Each player carries player_key, the same key as in the database, so past meetings can be looked up with query.',
+    inputSchema: {
+      player: z.string().optional().describe('Part of a player name (Thai or English, case-insensitive), or an exact player_key'),
+      tournament: z.string().optional().describe('Part of the tournament name or id'),
+      status: z.enum(['scheduled', 'in_progress', 'finished']).optional().describe('Only matches with this status'),
+      limit: z.number().int().min(1).max(500).optional().describe('Maximum matches, default 100'),
+    },
+    annotations: { ...READ_ONLY, idempotentHint: false },
+  }, (args) => run(() => {
+    const live = readLiveSchedule(liveFile)
+    if (!live) throw new Error('No live schedule yet: the app writes it every few minutes while it runs.')
+    const matches = filterLiveSchedule(live, args)
+    const ageMinutes = Math.max(0, Math.round((Date.now() - Date.parse(live.generatedAt)) / 60_000))
+    return { generatedAt: live.generatedAt, ageMinutes, count: matches.length, matches }
+  }))
 
   return server
 }

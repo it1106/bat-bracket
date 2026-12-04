@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import type { PlayerIndexTournamentInput } from '@/lib/types'
-import { nameToSlug, stripSeed, normalizeRound, isResolvedMatch } from '@/lib/playerIndex'
+import { nameToSlug, stripSeed, normalizeRound, isResolvedMatch } from '../playerIndex'
 import { SCHEMA_SQL, MATCH_DB_SCHEMA_VERSION } from './schema'
 
 export type MatchDbProvider = 'bat' | 'bwf'
@@ -68,7 +68,7 @@ export function setWinner(t1: number, t2: number, target: PointsPerSet | null): 
 }
 
 const SEED_RE = /^\s*[[(]([^\])]*)[\])]|[[(]([^\])]*)[\])]\s*$/
-function seedOf(raw: string): string | null {
+export function seedOf(raw: string): string | null {
   const m = SEED_RE.exec(raw || '')
   const v = m ? (m[1] ?? m[2] ?? '').trim() : ''
   return v || null

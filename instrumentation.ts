@@ -119,6 +119,10 @@ export async function register() {
     const warmTick = async () => {
       try {
         const r = await warmActiveFullSchedules()
+        // Snapshot of today's and upcoming matches for the batmatch-db MCP
+        // server (lib/match-db/live), from the schedules just warmed.
+        const { refreshLiveSchedule } = await import('./lib/match-db/live-writer')
+        await refreshLiveSchedule(r.warmedIds)
         // Warm today's per-day view for active tournaments playing today, via
         // the route (origin fetch) so it reuses the day fetch + bracket
         // enrichment + gzip and seeds the same matchesDayCache users read.

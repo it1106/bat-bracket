@@ -154,6 +154,8 @@ export async function warmActiveFullSchedules(): Promise<{
   skipped: number
   failed: number
   todayTargets: Array<{ id: string; date: string }>
+  /** Ids of the still-active tournaments warmed this pass (their schedules are now in the memcache). */
+  warmedIds: string[]
 }> {
   const todayIso = getTodayIso()
   const ids = await gatherTournamentIds()
@@ -161,6 +163,7 @@ export async function warmActiveFullSchedules(): Promise<{
   let skipped = 0
   let failed = 0
   const todayTargets: Array<{ id: string; date: string }> = []
+  const warmedIds: string[] = []
   for (const id of ids) {
     try {
       if ((await readFullCacheMtimeMs(id)) != null) {
@@ -180,6 +183,7 @@ export async function warmActiveFullSchedules(): Promise<{
       if (data && data.days.length > 0 && data.groups.length > 0 && !isAllPast(data, todayIso)) {
         setMatchesFull(id, data)
         warmed++
+        warmedIds.push(id)
         // If this active tournament plays today, surface the day param so the
         // caller can also warm today's per-day view (the slow path) via the route.
         const todayDay = data.days.find((d) => d.dateIso === todayIso)
@@ -192,5 +196,5 @@ export async function warmActiveFullSchedules(): Promise<{
       console.warn(`[matches-warm] failed ${id}:`, err instanceof Error ? err.message : err)
     }
   }
-  return { warmed, skipped, failed, todayTargets }
+  return { warmed, skipped, failed, todayTargets, warmedIds }
 }

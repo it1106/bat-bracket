@@ -264,6 +264,15 @@ SSH stdio, so no port is opened. Registered on the Mac with:
 claude mcp add batmatch-db --scope user -- ssh -o BatchMode=yes -o ConnectTimeout=10 root@172.16.88.198 /usr/bin/node /root/app/node_modules/tsx/dist/cli.mjs /root/app/mcp/batmatch-db/server.ts
 ```
 
+A fourth tool, `live_schedule`, serves **upcoming and live matches**, which
+the DB (finished matches only, rebuilt at most hourly) can't. The 4-minute
+schedule warmer writes `.cache/live-schedule.json` (today's and later matches
+of tournaments in play: `scheduled` / `in_progress` / `finished`) from the
+schedules it has just fetched, so it costs BAT and BWF nothing. It only
+reaches as far as the organisers have published: BWF's order of play a day at
+a time, a BAT tournament's current day. A failed write logs
+`[live-schedule] write failed err=...`.
+
 Absolute paths on purpose: a non-interactive SSH session starts in `/root`,
 and nothing may print to stdout before the MCP stream (logs go to stderr).
 `tsx` is a devDependency, so keep the deploy's plain `npm install` (no

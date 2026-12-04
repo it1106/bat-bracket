@@ -7,14 +7,15 @@ import { writeMatchDb } from '@/lib/match-db/build'
 import { MatchDbReader } from '@/lib/match-db/query'
 import { createBatmatchDbServer } from '@/mcp/batmatch-db/server'
 import { nameToSlug } from '@/lib/playerIndex'
-import { fixtureInputs, SEEDED, SEEDED_PLAIN } from '../fixtures/matchDbFixtures'
+import { fixtureInputs, match, SEEDED, SEEDED_PLAIN } from '../fixtures/matchDbFixtures'
+import { buildLiveSchedule, writeLiveSchedule } from '@/lib/match-db/live'
 
 type TextResult = { content: Array<{ type: string; text: string }>; isError?: boolean }
 const json = (r: unknown) => JSON.parse((r as TextResult).content[0].text)
 
-async function connect(reader: MatchDbReader): Promise<Client> {
+async function connect(reader: MatchDbReader, liveFile = '/nonexistent/live-schedule.json'): Promise<Client> {
   const [clientT, serverT] = InMemoryTransport.createLinkedPair()
-  await createBatmatchDbServer(reader).connect(serverT)
+  await createBatmatchDbServer(reader, { liveFile }).connect(serverT)
   const client = new Client({ name: 'test', version: '0' })
   await client.connect(clientT)
   return client
@@ -32,9 +33,9 @@ describe('batmatch-db MCP server', () => {
   })
   afterAll(async () => { await client.close(); reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
-  test('lists exactly the three read-only tools', async () => {
+  test('lists exactly the four read-only tools', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(t => t.name).sort()).toEqual(['describe_schema', 'find_player', 'query'])
+    expect(tools.map(t => t.name).sort()).toEqual(['describe_schema', 'find_player', 'live_schedule', 'query'])
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true)
   })
 
@@ -69,6 +70,47 @@ describe('batmatch-db MCP server', () => {
     const r = await c.callTool({ name: 'describe_schema', arguments: {} }) as TextResult
     expect(r.isError).toBe(true)
     expect(r.content[0].text).toMatch(/not built yet/)
+    await c.close()
+  })
+})
+
+describe('live_schedule tool', () => {
+  let dir: string, reader: MatchDbReader
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-live-'))
+    const file = path.join(dir, 'batmatch.db')
+    const { bat, bwf } = fixtureInputs()
+    writeMatchDb(file, { byProvider: { bat: [bat], bwf: [bwf] }, levels: {}, links: [], sourceVersion: 'sv' })
+    reader = new MatchDbReader(file)
+  })
+  afterAll(() => { reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  test('returns the matching upcoming matches and how old the snapshot is', async () => {
+    const liveFile = path.join(dir, 'live-schedule.json')
+    const upcoming = match({
+      draw: 'MD U15', round: 'R16', winner: null, scheduledTime: '2026-12-04 13:00:00',
+      team1: [{ name: 'Ravin CHUCHAISRI', playerId: '1' }, { name: 'Shuwichak MEECHAI', playerId: '2' }],
+      team2: [{ name: 'Do Yeol CHOI', playerId: '3' }, { name: 'LIM Hyun Woo', playerId: '4' }],
+    })
+    const other = match({ draw: 'WS U15', winner: null, scheduledTime: '2026-12-04 14:00:00',
+      team1: [{ name: 'A B', playerId: '5' }], team2: [{ name: 'C D', playerId: '6' }] })
+    const data = { days: [{ date: '2026-12-04', dateIso: '2026-12-04', label: '' }], currentDate: '2026-12-04',
+      groups: [{ type: 'court', court: 'Court 09', matches: [upcoming, other] }] } as never
+    writeLiveSchedule(liveFile, buildLiveSchedule([{ id: 'T1', provider: 'bwf', name: 'Woncheon', data }], '2026-12-04', new Date(Date.now() - 3 * 60_000)))
+    const c = await connect(reader, liveFile)
+    const r = json(await c.callTool({ name: 'live_schedule', arguments: { player: 'chuchaisri', status: 'scheduled' } }))
+    expect(r.ageMinutes).toBe(3)
+    expect(r.matches).toHaveLength(1)
+    expect(r.matches[0]).toMatchObject({ round: 'R16', court: 'Court 1', scheduled_time: '13:00', status: 'scheduled' })
+    expect(r.matches[0].side2.map((p: { name: string }) => p.name)).toEqual(['Do Yeol CHOI', 'LIM Hyun Woo'])
+    await c.close()
+  })
+
+  test('no snapshot yet is a tool error', async () => {
+    const c = await connect(reader)
+    const r = await c.callTool({ name: 'live_schedule', arguments: {} }) as TextResult
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/no live schedule/i)
     await c.close()
   })
 })
