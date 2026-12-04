@@ -1,6 +1,6 @@
 import { cache as bracketCache, makeBracketKey, rawHtmlCache, refreshBracketForResult } from '@/lib/bracket-cache'
 import { readClubsCache } from '@/lib/clubs-cache'
-import { getCached as getCachedDraws } from '@/lib/draws-cache'
+import { getCached as getCachedDraws, readDrawsDisk } from '@/lib/draws-cache'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { getMatchesFull } from '@/lib/matches-full-memcache'
 import { isResolvedMatch } from '@/lib/playerIndex'
@@ -31,6 +31,22 @@ export function bracketRoundsFor(guid: string, drawNum: string): BracketRound[] 
   if (!rounds.length && rendered) rounds = parseBkRounds(rendered)
   parsedRounds.set(key, { html, rounds })
   return rounds
+}
+
+/** A tournament's draws, number -> name: the draws cache, else the copy on
+ *  disk, plus any draw its schedule names. A tournament found by discovery is
+ *  not in the draws cache until someone opens it, but its brackets and
+ *  schedule are already in memory. */
+async function drawsOf(id: string, data: MatchesData): Promise<Map<string, string>> {
+  const draws = new Map<string, string>()
+  const listed = getCachedDraws(id)?.draws ?? (await readDrawsDisk(id).catch(() => null))?.draws ?? []
+  for (const d of listed) if (d.drawNum) draws.set(d.drawNum, d.name || d.drawNum)
+  for (const g of data.groups || []) {
+    for (const m of g.matches || []) {
+      if (m.drawNum && !draws.has(m.drawNum)) draws.set(m.drawNum, m.eventName || m.draw || m.drawNum)
+    }
+  }
+  return draws
 }
 
 const idsKey = (ids: string[]) => ids.filter(Boolean).slice().sort().join(',')
@@ -72,8 +88,8 @@ export async function refreshLiveSchedule(warmedIds: string[], file = liveSchedu
       if (!data) continue
       const provider = resolveRef(id)?.provider === 'bwf' ? 'bwf' : 'bat'
       const clubs = provider === 'bat' ? (await readClubsCache(id).catch(() => null)) ?? undefined : undefined
-      const brackets = (getCachedDraws(id)?.draws ?? [])
-        .map(d => ({ drawNum: d.drawNum, drawName: d.name, rounds: bracketRoundsFor(id, d.drawNum) }))
+      const brackets = Array.from(await drawsOf(id, data))
+        .map(([drawNum, drawName]) => ({ drawNum, drawName, rounds: bracketRoundsFor(id, drawNum) }))
         .filter(b => b.rounds.length)
       refreshLaggingBrackets(id, data, brackets)
       tournaments.push({ id, provider, name: names.get(id.toUpperCase()) || id, data, clubs, brackets })

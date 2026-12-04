@@ -16,7 +16,7 @@ jest.mock('../lib/tournaments-registry', () => ({
 jest.mock('../lib/discovery-store', () => ({ loadDiscovered: async () => ({ entries: [{ id: 'T-BAT', name: 'BAT Open' }] }) }))
 jest.mock('../lib/clubs-cache', () => ({ readClubsCache: async (id: string) => (id === 'T-BAT' ? { '55': 'Club K' } : null) }))
 jest.mock('../lib/matches-full-memcache', () => ({ getMatchesFull: jest.fn() }))
-jest.mock('../lib/draws-cache', () => ({ getCached: jest.fn() }))
+jest.mock('../lib/draws-cache', () => ({ getCached: jest.fn(), readDrawsDisk: jest.fn(async () => null) }))
 jest.mock('../lib/bracket-cache', () => ({
   cache: new Map(), rawHtmlCache: new Map(),
   makeBracketKey: (g: string, d: string) => `${g.toLowerCase()}:${d}`,
@@ -77,6 +77,20 @@ describe('refreshLiveSchedule', () => {
     expect(qf).toMatchObject({ status: 'not_scheduled', source: 'bracket', event_name: 'MD U15', tournament_name: 'Woncheon 2026' })
     expect([qf.side1, qf.side2].map(s => s.map(x => x.name).join(' / '))).toEqual(['Ravin CHUCHAISRI / Shuwichak MEECHAI', 'Hikari KAWAKAMI / Soma YOSHIMURA'])
     bracketCache.clear(); rawHtmlCache.clear()
+  })
+
+  test('a tournament not in the draws cache takes its draws from its schedule', async () => {
+    ;(getCachedDraws as jest.Mock).mockReturnValue(undefined)
+    const r16 = { ...match({ draw: 'BD U15', round: 'R16', winner: null, scheduledTime: '15:00',
+      team1: [{ name: 'ก ข', playerId: '1' }], team2: [{ name: 'ค ง', playerId: '2' }] }), drawNum: '7' }
+    ;(getMatchesFull as jest.Mock).mockImplementation((id: string) => (id === 'T-BAT' ? day([r16], '25691204') : undefined))
+    const box = (a: string, b: string) => `<div class="bk-match-box"><div class="bk-row">${a}</div><div class="bk-row">${b}</div></div>`
+    const p = (id: string, name: string) => `<span class="bk-player" data-player-id="${id}">${name}</span>`
+    bracketCache.set('t-bat:7', { bracket: { html: `<div class="bk-round"><div class="bk-round-label">QF</div>${box(p('3', 'จ ฉ'), p('4', 'ช ซ'))}</div>`, format: 'single-elimination' }, ts: 0 })
+    await refreshLiveSchedule(['T-BAT'], file)
+    const qf = readLiveSchedule(file)!.matches.find(m => m.source === 'bracket')!
+    expect(qf).toMatchObject({ event_name: 'BD U15', round: 'QF', status: 'not_scheduled' })
+    bracketCache.clear()
   })
 
   test('nothing live writes an empty snapshot, so finished tournaments drop out', async () => {
