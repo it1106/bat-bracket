@@ -57,6 +57,17 @@ async function readFile(tournamentId: string): Promise<PlayerFile> {
   }
 }
 
+/** Birth years of every player cached for one tournament, by player id, for
+ *  players whose profile has one. Reads the cache only, never BAT. */
+export async function readBatBirthYears(tournamentId: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const [id, e] of Object.entries((await readFile(tournamentId)).players)) {
+    const m = /\d{4}/.exec(e.profile?.yob ?? '')
+    if (m) out[id] = m[0]
+  }
+  return out
+}
+
 export async function readBatPlayer(
   tournamentId: string,
   playerId: string,

@@ -2,7 +2,7 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 1
+export const MATCH_DB_SCHEMA_VERSION = 2
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
@@ -33,6 +33,8 @@ CREATE TABLE players (
   club TEXT,
   country TEXT,
   linked_key TEXT,
+  birth_year INTEGER,
+  dob TEXT,
   PRIMARY KEY (provider, player_key)
 );
 
@@ -111,10 +113,12 @@ SELECT
      WHERE s.match_id = m.id AND ${SET_DONE} AND ${MINE} < ${THEIRS}) AS sets_lost,
   (SELECT coalesce(sum(${MINE}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_won,
   (SELECT coalesce(sum(${THEIRS}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_lost,
-  m.duration_min
+  m.duration_min,
+  pl.birth_year
 FROM match_players mp
 JOIN matches m ON m.id = mp.match_id
-LEFT JOIN tournaments t ON t.id = m.tournament_id;
+LEFT JOIN tournaments t ON t.id = m.tournament_id
+LEFT JOIN players pl ON pl.provider = mp.provider AND pl.player_key = mp.player_key;
 `
 
 /** Conventions the AI needs before writing SQL. Returned by describe_schema. */
@@ -127,4 +131,5 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - date is ISO YYYY-MM-DD (match day); tournaments.start_date is the first day. duration_min may be NULL.
 - winner_side is 1 or 2. walkover=1 means no play (no sets). retired=1 means a player retired; the last set may be incomplete.
 - player_matches is a ready-made view: one row per player per match, with won (0/1), partner/opponent names, sets_won/sets_lost (completed sets only) and points_won/points_lost. Prefer it for player questions.
-- Only finished matches (a winner, walkover or retirement) are stored.`
+- Only finished matches (a winner, walkover or retirement) are stored.
+- players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

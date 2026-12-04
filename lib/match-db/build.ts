@@ -11,6 +11,10 @@ export interface MatchDbInputs {
   levels: Record<string, number>
   /** identity map pairs, rejected ones already removed */
   links: Array<{ batSlug: string; bwfSlug: string }>
+  /** upper-cased BAT tournament id -> that tournament's player id -> birth year ("2011") */
+  batBirthYears?: Record<string, Record<string, string>>
+  /** BWF player id -> date of birth (YYYY-MM-DD) */
+  bwfDobs?: Record<string, string>
   sourceVersion: string
 }
 
@@ -41,7 +45,10 @@ function seedOf(raw: string): string | null {
   return v || null
 }
 
-interface PlayerAcc { names: Map<string, number>; clubs: Map<string, number>; country: string | null }
+interface PlayerAcc {
+  names: Map<string, number>; clubs: Map<string, number>; country: string | null
+  years: Map<string, number>; dobs: Map<string, number>
+}
 function bump(map: Map<string, number>, key: string): void { map.set(key, (map.get(key) || 0) + 1) }
 function top(map: Map<string, number>): string | null {
   let best: string | null = null, n = -1
@@ -63,7 +70,8 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
     const insSet = db.prepare('INSERT INTO match_sets (match_id, set_no, side1_points, side2_points) VALUES (?, ?, ?, ?)')
     const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    const insPlayer = db.prepare('INSERT INTO players (provider, player_key, display_name, club, country, linked_key) VALUES (?, ?, ?, ?, ?, ?)')
+    const insPlayer = db.prepare(`INSERT INTO players (provider, player_key, display_name, club, country, linked_key, birth_year, dob)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     const insMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)')
 
     const batToBwf = new Map(inputs.links.map(l => [l.batSlug, l.bwfSlug]))
@@ -76,6 +84,7 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
         const accs = new Map<string, PlayerAcc>()
         for (const t of inputs.byProvider[provider] || []) {
           const tid = t.tournamentId.toUpperCase()
+          const batYears = provider === 'bat' ? inputs.batBirthYears?.[tid] : undefined
           insTournament.run(tid, provider, t.tournamentName || t.tournamentId, t.tournamentDateIso || null, inputs.levels[tid] ?? null)
           for (const g of t.data.groups || []) {
             for (const m of g.matches || []) {
@@ -102,9 +111,15 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
                   const name = stripSeed(p.name).replace(/\s+/g, ' ')
                   insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null)
                   let acc = accs.get(key)
-                  if (!acc) { acc = { names: new Map(), clubs: new Map(), country: null }; accs.set(key, acc) }
+                  if (!acc) { acc = { names: new Map(), clubs: new Map(), country: null, years: new Map(), dobs: new Map() }; accs.set(key, acc) }
                   bump(acc.names, name)
                   if (club) bump(acc.clubs, club)
+                  if (p.playerId) {
+                    const dob = provider === 'bwf' ? inputs.bwfDobs?.[p.playerId] : undefined
+                    const year = provider === 'bat' ? batYears?.[p.playerId] : dob?.slice(0, 4)
+                    if (dob && /^\d{4}-\d{2}-\d{2}$/.test(dob)) bump(acc.dobs, dob)
+                    if (year && /^\d{4}$/.test(year)) bump(acc.years, year)
+                  }
                   if (p.country && !acc.country) acc.country = p.country
                 })
               }
@@ -113,10 +128,21 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
         }
         const links = provider === 'bat' ? batToBwf : bwfToBat
         for (const [key, acc] of Array.from(accs.entries())) {
-          insPlayer.run(provider, key, top(acc.names), top(acc.clubs), acc.country, links.get(key) ?? null)
+          const year = top(acc.years)
+          insPlayer.run(provider, key, top(acc.names), top(acc.clubs), acc.country, links.get(key) ?? null,
+            year ? Number(year) : null, top(acc.dobs))
           playerCount++
         }
       }
+      // A player linked to the other provider takes what that side knows and
+      // this one does not (a BAT junior's full DOB from BWF, say). A DOB whose
+      // year disagrees with this side's own birth year is not copied: the link
+      // is probably wrong, and the two would contradict each other.
+      db.exec(`UPDATE players SET
+          birth_year = coalesce(birth_year, (SELECT o.birth_year FROM players o WHERE o.provider <> players.provider AND o.player_key = players.linked_key)),
+          dob = coalesce(dob, (SELECT o.dob FROM players o WHERE o.provider <> players.provider AND o.player_key = players.linked_key
+            AND (players.birth_year IS NULL OR substr(o.dob, 1, 4) = CAST(players.birth_year AS TEXT))))
+        WHERE linked_key IS NOT NULL AND (birth_year IS NULL OR dob IS NULL)`)
       insMeta.run('source_version', inputs.sourceVersion)
       insMeta.run('schema_version', String(MATCH_DB_SCHEMA_VERSION))
       insMeta.run('built_at', new Date().toISOString())

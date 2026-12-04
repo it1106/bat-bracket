@@ -43,7 +43,7 @@ export function createBatmatchDbServer(reader: MatchDbReader): McpServer {
 
   server.registerTool('find_player', {
     description: 'Find players by part of their name (Thai or English, case-insensitive). Returns provider, playerKey, name, club or '
-      + 'country and match count. Use it before filtering by a player: names are mostly Thai and the same name can exist under both providers. '
+      + 'country, birth year (null when unknown) and match count. Use it before filtering by a player: names are mostly Thai and the same name can exist under both providers. '
       + 'It matches the stored name only: a Thai BAT player is found by their Thai name; their English (BWF) row, if any, carries linked_key.',
     inputSchema: {
       name: z.string().min(1).describe('Part of the player name'),

@@ -240,6 +240,13 @@ player-index rebuild (`[match-db] built matches=N` / `unchanged` in
 comes back on the next rebuild. A build failure logs
 `[match-db] build failed err=...` and never affects the index or the site.
 
+- **Birth data:** `players.birth_year` and `players.dob` come from the app's
+  own caches only — BAT birth years from `.cache/players/bat-player/*.json`
+  (year only) and BWF dates of birth from `.cache/players/bwf-player-dob.json`.
+  The build never asks BAT or BWF, so players nobody has looked up stay
+  `NULL`. A player linked across providers takes the missing value from the
+  other side (a DOB whose year contradicts BAT's is not copied). New birth
+  data counts as changed input, so it triggers a rebuild on its own.
 - **Rebuild by hand:** `cd ~/app && npx tsx scripts/build-match-db.ts --force`.
   The script can't see tournaments still in progress (they live in the app's
   memory), so prefer letting the app rebuild it; a manual build is replaced by

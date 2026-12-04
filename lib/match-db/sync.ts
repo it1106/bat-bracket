@@ -5,6 +5,8 @@ import path from 'path'
 import { isResolvedMatch } from '@/lib/playerIndex'
 import { readMeta } from '@/lib/tournament-meta'
 import { readIdentityMap } from '@/lib/player-index-cache'
+import { readBatBirthYears } from '@/lib/bat-player-cache'
+import { readKnownDobs } from '@/lib/bwf-player-dob-cache'
 import * as build from './build'
 import type { MatchDbInputs } from './build'
 import { matchDbPath, MATCH_DB_SCHEMA_VERSION } from './schema'
@@ -14,19 +16,23 @@ export type SyncResult =
   | { status: 'unchanged' }
   | { status: 'failed'; error: string }
 
-type Extras = Pick<MatchDbInputs, 'levels' | 'links'>
+type Extras = Pick<MatchDbInputs, 'levels' | 'links' | 'batBirthYears' | 'bwfDobs'>
 
 const STALE_TMP_MS = 3600_000
 
 async function defaultExtras(byProvider: MatchDbInputs['byProvider']): Promise<Extras> {
   const levels: Record<string, number> = {}
+  const batBirthYears: Record<string, Record<string, string>> = {}
   for (const t of byProvider.bat || []) {
     const level = (await readMeta(t.tournamentId).catch(() => null))?.level
     if (typeof level === 'number') levels[t.tournamentId.toUpperCase()] = level
+    const years = await readBatBirthYears(t.tournamentId).catch(() => ({}))
+    if (Object.keys(years).length) batBirthYears[t.tournamentId.toUpperCase()] = years
   }
+  const bwfDobs = byProvider.bwf?.length ? await readKnownDobs().catch(() => ({})) : {}
   const map = await readIdentityMap().catch(() => null)
   const links = (map?.matches || []).filter(m => !m.rejected).map(m => ({ batSlug: m.batSlug, bwfSlug: m.bwfSlug }))
-  return { levels, links }
+  return { levels, links, batBirthYears, bwfDobs }
 }
 
 function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras): string {
@@ -42,6 +48,11 @@ function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras):
     }
   }
   h.update(JSON.stringify(extras.levels, Object.keys(extras.levels).sort()))
+  // Birth data fills in over time as profiles are fetched: a new year or DOB
+  // must rebuild the DB even when no match changed.
+  const sorted = (o: Record<string, unknown> = {}) => Object.keys(o).sort().map(k => [k, o[k]])
+  h.update(JSON.stringify(sorted(extras.bwfDobs)))
+  h.update(JSON.stringify(sorted(extras.batBirthYears).map(([t, y]) => [t, sorted(y as Record<string, string>)])))
   h.update(JSON.stringify([...extras.links].sort((a, b) => (a.batSlug + a.bwfSlug).localeCompare(b.batSlug + b.bwfSlug))))
   return h.digest('hex')
 }

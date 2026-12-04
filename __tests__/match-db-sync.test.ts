@@ -58,6 +58,16 @@ describe('syncMatchDb', () => {
     await expect(syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: withLink })).resolves.toMatchObject({ status: 'built' })
   })
 
+  test('rebuilds when birth data fills in', async () => {
+    const { bat, bwf } = fixtureInputs()
+    await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: noExtras })
+    const withYear = async () => ({ levels: {}, links: [], batBirthYears: { 'T-BAT-1': { '1438': '2008' } }, bwfDobs: {} })
+    await expect(syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: withYear })).resolves.toMatchObject({ status: 'built' })
+    await expect(syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: withYear })).resolves.toEqual({ status: 'unchanged' })
+    const withDob = async () => ({ levels: {}, links: [], batBirthYears: { 'T-BAT-1': { '1438': '2008' } }, bwfDobs: { b1: '2009-01-02' } })
+    await expect(syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: withDob })).resolves.toMatchObject({ status: 'built' })
+  })
+
   test('force rebuilds', async () => {
     const { bat, bwf } = fixtureInputs()
     await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: noExtras })

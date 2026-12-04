@@ -23,7 +23,7 @@ export class QueryRejected extends Error {
 export interface QueryResult { columns: string[]; rows: unknown[][]; rowCount: number; truncated: boolean }
 export interface SchemaTable { name: string; type: 'table' | 'view'; rows: number; columns: Array<{ name: string; type: string }> }
 export interface SchemaDescription { builtAt: string; sourceVersion: string; tables: SchemaTable[]; notes: string }
-export interface PlayerHit { provider: string; playerKey: string; name: string; club: string | null; country: string | null; matches: number }
+export interface PlayerHit { provider: string; playerKey: string; name: string; club: string | null; country: string | null; birthYear: number | null; matches: number }
 
 const RUNNER = path.join(__dirname, 'query-runner.cjs')
 
@@ -112,7 +112,7 @@ export class MatchDbReader {
     if (!q) return []
     const like = `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`
     return this.handle().prepare(`
-      SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country,
+      SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country, p.birth_year AS birthYear,
         (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches
       FROM players p
       WHERE lower(p.display_name) LIKE ? ESCAPE '\\'

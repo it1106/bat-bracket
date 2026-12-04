@@ -123,3 +123,12 @@ export async function getPlayerDobs(
   }
   return out
 }
+
+/** Every date of birth the cache knows, by BWF player id. Reads the cache
+ *  only, never BWF; players with no DOB on file are left out. */
+export async function readKnownDobs(): Promise<Record<string, string>> {
+  await ensureLoaded()
+  const out: Record<string, string> = {}
+  for (const [id, e] of Array.from(mem)) if (e.dob) out[id] = e.dob
+  return out
+}

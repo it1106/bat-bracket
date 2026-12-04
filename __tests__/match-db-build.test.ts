@@ -34,6 +34,8 @@ describe('writeMatchDb', () => {
       byProvider: { bat: [bat], bwf: [bwf] },
       levels: { 'T-BAT-1': 3 },
       links: [{ batSlug: nameToSlug('สมหญิง ใจดี'), bwfSlug: nameToSlug('Siti Aminah') }],
+      batBirthYears: { 'T-BAT-1': { '1438': '2008', '1188': '2007' } },
+      bwfDobs: { b2: '2010-05-06', b3: '2009-11-30' },
       sourceVersion: 'sv-1',
     })
     db = new Database(file, { readonly: true })
@@ -89,10 +91,60 @@ describe('writeMatchDb', () => {
     expect(r).toMatchObject({ won: 0, sets_won: 1, sets_lost: 2, partner_names: 'Yui Sato', duration_min: 65 })
   })
 
+  test('birth year from BAT, birth year and DOB from BWF, unknown stays NULL', () => {
+    const birth = (provider: string, name: string) =>
+      db.prepare('SELECT birth_year, dob FROM players WHERE provider = ? AND player_key = ?').get(provider, nameToSlug(name))
+    expect(birth('bat', SEEDED)).toEqual({ birth_year: 2008, dob: null })
+    expect(birth('bwf', 'Siti Aminah')).toEqual({ birth_year: 2010, dob: '2010-05-06' })
+    expect(birth('bwf', 'Kenji Sato')).toEqual({ birth_year: 2009, dob: '2009-11-30' })
+    expect(birth('bwf', 'Yui Sato')).toEqual({ birth_year: null, dob: null })
+    expect(birth('bat', 'มาลี สวยงาม')).toEqual({ birth_year: null, dob: null })
+  })
+
+  test('a linked BAT player takes birth year and DOB from BWF', () => {
+    expect(db.prepare("SELECT birth_year, dob FROM players WHERE provider = 'bat' AND player_key = ?").get(nameToSlug('สมหญิง ใจดี')))
+      .toEqual({ birth_year: 2010, dob: '2010-05-06' })
+  })
+
+  test('player_matches carries birth_year', () => {
+    expect(db.prepare('SELECT birth_year FROM player_matches WHERE player_key = ?').get(winnerKey)).toEqual({ birth_year: 2007 })
+  })
+
   test('meta and journal mode', () => {
     const meta = Object.fromEntries((db.prepare('SELECT key, value FROM meta').all() as Array<{ key: string; value: string }>).map(r => [r.key, r.value]))
-    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '1', match_count: '3' })
+    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '2', match_count: '3' })
     expect(meta.built_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(String(db.pragma('journal_mode', { simple: true })).toLowerCase()).not.toBe('wal')
+  })
+})
+
+describe('writeMatchDb birth data conflicts', () => {
+  test('a linked DOB that contradicts the BAT birth year is not copied', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-'))
+    const file = path.join(dir, 'test.db')
+    try {
+      const { bat, bwf } = fixtureInputs()
+      writeMatchDb(file, {
+        byProvider: { bat: [bat], bwf: [bwf] }, levels: {},
+        links: [{ batSlug: nameToSlug('สมหญิง ใจดี'), bwfSlug: nameToSlug('Siti Aminah') }],
+        batBirthYears: { 'T-BAT-1': { '10': '2011' } }, bwfDobs: { b2: '2010-05-06' }, sourceVersion: 'sv',
+      })
+      const db = new Database(file, { readonly: true })
+      expect(db.prepare("SELECT birth_year, dob FROM players WHERE provider = 'bat' AND player_key = ?").get(nameToSlug('สมหญิง ใจดี')))
+        .toEqual({ birth_year: 2011, dob: null })
+      db.close()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  test('builds without any birth data', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-'))
+    const file = path.join(dir, 'test.db')
+    try {
+      const { bat, bwf } = fixtureInputs()
+      writeMatchDb(file, { byProvider: { bat: [bat], bwf: [bwf] }, levels: {}, links: [], sourceVersion: 'sv' })
+      const db = new Database(file, { readonly: true })
+      expect(db.prepare('SELECT count(*) n FROM players WHERE birth_year IS NOT NULL OR dob IS NOT NULL').get()).toEqual({ n: 0 })
+      db.close()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })
