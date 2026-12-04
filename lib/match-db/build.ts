@@ -38,6 +38,35 @@ export function parseDurationMinutes(raw?: string): number | null {
   return (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0)
 }
 
+export type PointsPerSet = 15 | 21 | 31
+
+/** What a set is played to, read from the match's own scores: 21 (the
+ *  standard, capped at 30), 15 (BAT junior events, up to 20-18 at deuce) or a
+ *  single game to 31 (veterans' events). The last set of a retired match may
+ *  be cut short, so it is not used as evidence. null when the scores are not
+ *  points at all, such as a team tie's 3-2. */
+export function pointsPerSet(scores: Array<{ t1: number; t2: number }>, retired: boolean): PointsPerSet | null {
+  if (!scores.length) return null
+  const hi = (s: { t1: number; t2: number }) => Math.max(s.t1, s.t2)
+  if (scores.some(s => hi(s) >= 31)) return 31
+  const evidence = retired ? scores.slice(0, -1) : scores
+  if (!evidence.length) return 21
+  if (evidence.some(s => hi(s) >= 15 && hi(s) <= 20)) return 15
+  if (evidence.some(s => hi(s) >= 21)) return 21
+  return null
+}
+
+/** The side that won a set, or null when it was not completed (cut short by a
+ *  retirement) or the match's format is unknown. */
+export function setWinner(t1: number, t2: number, target: PointsPerSet | null): 1 | 2 | null {
+  if (target === null || t1 === t2) return null
+  const hi = Math.max(t1, t2)
+  const lead = Math.abs(t1 - t2)
+  const cap = target === 31 ? 31 : target === 21 ? 30 : 21
+  const done = hi >= cap || (hi >= target && lead >= 2)
+  return done ? (t1 > t2 ? 1 : 2) : null
+}
+
 const SEED_RE = /^\s*[[(]([^\])]*)[\])]|[[(]([^\])]*)[\])]\s*$/
 function seedOf(raw: string): string | null {
   const m = SEED_RE.exec(raw || '')
@@ -65,9 +94,9 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
     db.exec(SCHEMA_SQL)
     const insTournament = db.prepare('INSERT OR REPLACE INTO tournaments (id, provider, name, start_date, level) VALUES (?, ?, ?, ?, ?)')
     const insMatch = db.prepare(`INSERT INTO matches (provider, tournament_id, event_name, draw, draw_num, discipline, age_group, round, date,
-      scheduled_time, court, duration_min, winner_side, walkover, retired, sets_played, score_text)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    const insSet = db.prepare('INSERT INTO match_sets (match_id, set_no, side1_points, side2_points) VALUES (?, ?, ?, ?)')
+      scheduled_time, court, duration_min, winner_side, walkover, retired, sets_played, points_per_set, score_text)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const insSet = db.prepare('INSERT INTO match_sets (match_id, set_no, side1_points, side2_points, winner_side) VALUES (?, ?, ?, ?, ?)')
     const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insPlayer = db.prepare(`INSERT INTO players (provider, player_key, display_name, club, country, linked_key, birth_year, dob)
@@ -92,15 +121,16 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
               const label = m.eventName || m.draw || ''
               const { discipline, ageGroup } = parseEventLabel(label)
               const scores = m.scores || []
+              const target = pointsPerSet(scores, !!m.retired)
               const info = insMatch.run(
                 provider, tid, label, m.draw || null, m.drawNum || null, discipline, ageGroup, normalizeRound(m.round),
                 m.dateIso || null, m.scheduledTime || null, m.court || null, parseDurationMinutes(m.duration),
-                m.winner, m.walkover ? 1 : 0, m.retired ? 1 : 0, scores.length,
+                m.winner, m.walkover ? 1 : 0, m.retired ? 1 : 0, scores.length, target,
                 scores.map(s => `${s.t1}-${s.t2}`).join(' ') || null,
               )
               const matchId = Number(info.lastInsertRowid)
               matchCount++
-              scores.forEach((s, i) => insSet.run(matchId, i + 1, s.t1, s.t2))
+              scores.forEach((s, i) => insSet.run(matchId, i + 1, s.t1, s.t2, setWinner(s.t1, s.t2, target)))
               for (const side of [1, 2] as const) {
                 const team = (side === 1 ? m.team1 : m.team2) || []
                 team.forEach((p, position) => {

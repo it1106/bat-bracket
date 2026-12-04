@@ -2,16 +2,12 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 2
+export const MATCH_DB_SCHEMA_VERSION = 3
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
 }
 
-// A set counts as won only when it was completed: someone reached 21 with a
-// 2-point lead, or 30. A set cut short by retirement is won by nobody.
-const SET_DONE = `(max(s.side1_points, s.side2_points) >= 30
-  OR (max(s.side1_points, s.side2_points) >= 21 AND abs(s.side1_points - s.side2_points) >= 2))`
 const MINE = `(CASE WHEN mp.side = 1 THEN s.side1_points ELSE s.side2_points END)`
 const THEIRS = `(CASE WHEN mp.side = 1 THEN s.side2_points ELSE s.side1_points END)`
 
@@ -56,6 +52,7 @@ CREATE TABLE matches (
   walkover INTEGER NOT NULL DEFAULT 0,
   retired INTEGER NOT NULL DEFAULT 0,
   sets_played INTEGER,
+  points_per_set INTEGER,
   score_text TEXT
 );
 
@@ -64,6 +61,7 @@ CREATE TABLE match_sets (
   set_no INTEGER NOT NULL,
   side1_points INTEGER,
   side2_points INTEGER,
+  winner_side INTEGER,
   PRIMARY KEY (match_id, set_no)
 );
 
@@ -108,9 +106,9 @@ SELECT
   (SELECT group_concat(o.player_key, ' / ') FROM match_players o
      WHERE o.match_id = m.id AND o.side <> mp.side) AS opponent_keys,
   (SELECT count(*) FROM match_sets s
-     WHERE s.match_id = m.id AND ${SET_DONE} AND ${MINE} > ${THEIRS}) AS sets_won,
+     WHERE s.match_id = m.id AND s.winner_side = mp.side) AS sets_won,
   (SELECT count(*) FROM match_sets s
-     WHERE s.match_id = m.id AND ${SET_DONE} AND ${MINE} < ${THEIRS}) AS sets_lost,
+     WHERE s.match_id = m.id AND s.winner_side <> mp.side) AS sets_lost,
   (SELECT coalesce(sum(${MINE}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_won,
   (SELECT coalesce(sum(${THEIRS}), 0) FROM match_sets s WHERE s.match_id = m.id) AS points_lost,
   m.duration_min,
@@ -130,6 +128,7 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - round: R256, R128, R64, R32, R16, QF, SF, Final, or RR (group / round-robin / unknown).
 - date is ISO YYYY-MM-DD (match day); tournaments.start_date is the first day. duration_min may be NULL.
 - winner_side is 1 or 2. walkover=1 means no play (no sets). retired=1 means a player retired; the last set may be incomplete.
+- Scoring formats differ: matches.points_per_set is 21 (standard, capped at 30), 15 (many BAT junior events, up to 20-18 at deuce), 31 (a single game to 31, veterans' events) or NULL when the score is not points (e.g. a team tie's 3-2). match_sets.winner_side is the side that won that set, NULL when the set was not completed (cut short by a retirement) or the format is unknown. Count sets with winner_side, never by comparing points to 21.
 - player_matches is a ready-made view: one row per player per match, with won (0/1), partner/opponent names, sets_won/sets_lost (completed sets only) and points_won/points_lost. Prefer it for player questions.
 - Only finished matches (a winner, walkover or retirement) are stored.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

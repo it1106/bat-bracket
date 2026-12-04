@@ -2,9 +2,9 @@ import Database from 'better-sqlite3'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { writeMatchDb, parseEventLabel, parseDurationMinutes } from '@/lib/match-db/build'
+import { writeMatchDb, parseEventLabel, parseDurationMinutes, pointsPerSet, setWinner } from '@/lib/match-db/build'
 import { nameToSlug } from '@/lib/playerIndex'
-import { fixtureInputs, SEEDED, SEEDED_PLAIN, RETIRED_WINNER } from '../fixtures/matchDbFixtures'
+import { fixtureInputs, match, tournament, SEEDED, SEEDED_PLAIN, RETIRED_WINNER } from '../fixtures/matchDbFixtures'
 
 describe('parseEventLabel', () => {
   test.each([
@@ -18,6 +18,66 @@ describe('parseEventLabel', () => {
 describe('parseDurationMinutes', () => {
   test.each([['25 min', 25], ['15m', 15], ['1h 05m', 65], ['', null], [undefined, null]])('%s', (raw, want) => {
     expect(parseDurationMinutes(raw as string | undefined)).toBe(want)
+  })
+})
+
+const sets = (...xs: Array<[number, number]>) => xs.map(([t1, t2]) => ({ t1, t2 }))
+
+describe('pointsPerSet', () => {
+  test.each([
+    ['21-point match', sets([21, 15], [18, 21], [22, 20]), false, 21],
+    ['15-point match', sets([16, 14], [7, 15], [9, 15]), false, 15],
+    ['15-point match won at deuce cap', sets([20, 18], [15, 3]), false, 15],
+    ['one game to 31', sets([31, 13]), false, 31],
+    ['team tie result, not points', sets([3, 2]), false, null],
+    ['retired in set 2 of a 15-point match', sets([15, 10], [4, 2]), true, 15],
+    // A retirement at 17-10 in the only set says nothing about the format:
+    // it is a 21-point set cut short as much as a 15-point one.
+    ['retired in the only set', sets([17, 10]), true, 21],
+    ['retired 21-point match', sets([21, 19], [12, 8]), true, 21],
+    ['no sets', [], false, null],
+  ])('%s', (_label, scores, retired, want) => {
+    expect(pointsPerSet(scores, retired)).toBe(want)
+  })
+})
+
+describe('setWinner', () => {
+  test.each([
+    [21, 21, 19, 1], [21, 20, 22, 2], [21, 21, 20, null], [21, 30, 29, 1], [21, 17, 10, null],
+    [15, 15, 13, 1], [15, 14, 16, 2], [15, 15, 14, null], [15, 20, 18, 1], [15, 12, 8, null],
+    [31, 31, 13, 1], [31, 25, 31, 2], [31, 30, 20, null],
+    [null, 3, 2, null],
+  ])('to %s: %i-%i', (target, t1, t2, want) => {
+    expect(setWinner(t1, t2, target as 15 | 21 | 31 | null)).toBe(want)
+  })
+})
+
+describe('writeMatchDb scoring formats', () => {
+  test('15-point and 31-point sets count in player_matches', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-'))
+    const file = path.join(dir, 'test.db')
+    try {
+      const bat = tournament('T-FMT', 'Formats', '2026-12-01', [
+        match({ draw: 'MS', winner: 2, team1: [{ name: 'Aa Bb', playerId: '1' }], team2: [{ name: 'Cc Dd', playerId: '2' }],
+          scores: sets([16, 14], [7, 15], [9, 15]), dateIso: '2026-12-02' }),
+        match({ draw: 'MD100', winner: 1, team1: [{ name: 'Ee Ff', playerId: '3' }], team2: [{ name: 'Gg Hh', playerId: '4' }],
+          scores: sets([31, 13]), dateIso: '2026-12-02' }),
+        match({ draw: 'Team', winner: 1, team1: [{ name: 'Ii Jj', playerId: '5' }], team2: [{ name: 'Kk Ll', playerId: '6' }],
+          scores: sets([3, 2]), dateIso: '2026-12-02' }),
+      ])
+      writeMatchDb(file, { byProvider: { bat: [bat] }, levels: {}, links: [], sourceVersion: 'sv' })
+      const db = new Database(file, { readonly: true })
+      const row = (name: string) => db.prepare(
+        'SELECT pm.sets_won, pm.sets_lost, m.points_per_set FROM player_matches pm JOIN matches m ON m.id = pm.match_id WHERE pm.player_key = ?',
+      ).get(nameToSlug(name))
+      expect(row('Cc Dd')).toEqual({ sets_won: 2, sets_lost: 1, points_per_set: 15 })
+      expect(row('Aa Bb')).toEqual({ sets_won: 1, sets_lost: 2, points_per_set: 15 })
+      expect(row('Ee Ff')).toEqual({ sets_won: 1, sets_lost: 0, points_per_set: 31 })
+      expect(row('Ii Jj')).toEqual({ sets_won: 0, sets_lost: 0, points_per_set: null })
+      expect(db.prepare("SELECT ms.set_no, ms.winner_side FROM match_sets ms JOIN matches m ON m.id = ms.match_id WHERE m.draw = 'MS' ORDER BY set_no").all())
+        .toEqual([{ set_no: 1, winner_side: 1 }, { set_no: 2, winner_side: 2 }, { set_no: 3, winner_side: 2 }])
+      db.close()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })
 
@@ -112,7 +172,7 @@ describe('writeMatchDb', () => {
 
   test('meta and journal mode', () => {
     const meta = Object.fromEntries((db.prepare('SELECT key, value FROM meta').all() as Array<{ key: string; value: string }>).map(r => [r.key, r.value]))
-    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '2', match_count: '3' })
+    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '3', match_count: '3' })
     expect(meta.built_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(String(db.pragma('journal_mode', { simple: true })).toLowerCase()).not.toBe('wal')
   })
