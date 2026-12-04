@@ -13,6 +13,8 @@ import { z } from 'zod'
 // over SSH that is /root, not the app.
 import { MatchDbReader, MAX_ROWS, QUERY_TIMEOUT_MS } from '../../lib/match-db/query'
 import { filterLiveSchedule, liveSchedulePath, readLiveSchedule } from '../../lib/match-db/live'
+import { AliasStore } from '../../lib/search-aliases-store'
+import { aliasHits } from '../../lib/searchAliasExpand'
 
 /** BATMATCH_DB, else the repo's .cache/batmatch.db located from this file,
  *  so the server works whatever directory SSH starts it in. */
@@ -32,8 +34,11 @@ async function run(fn: () => unknown | Promise<unknown>): Promise<ToolResult> {
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
-export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?: string } = {}): McpServer {
+export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?: string; aliasFile?: string } = {}): McpServer {
   const liveFile = opts.liveFile ?? liveSchedulePath(serverDbPath())
+  // Nicknames are the site's search aliases (managed on /bmstats), kept next
+  // to the DB. Re-read when the file changes.
+  const aliasStore = new AliasStore(opts.aliasFile ?? path.join(path.dirname(serverDbPath()), 'search-aliases.json'))
   const server = new McpServer({ name: 'batmatch-db', version: '1.0.0' })
 
   server.registerTool('describe_schema', {
@@ -46,13 +51,15 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?:
   server.registerTool('find_player', {
     description: 'Find players by part of their name (Thai or English, case-insensitive). Returns provider, playerKey, name, club or '
       + 'country, birth year (null when unknown) and match count. Use it before filtering by a player: names are mostly Thai and the same name can exist under both providers. '
-      + 'It matches the stored name only: a Thai BAT player is found by their Thai name; their English (BWF) row, if any, carries linked_key.',
+      + 'It matches the stored name: a Thai BAT player is found by their Thai name, a BWF player by their English one. '
+      + 'Nicknames work too: a short name the site knows (e.g. "Ren") also finds the full names it stands for, listed first with '
+      + 'nickname saying which ("ren → รวิณ"). One person can come back twice, once per provider.',
     inputSchema: {
-      name: z.string().min(1).describe('Part of the player name'),
+      name: z.string().min(1).describe('Part of the player name, or a nickname'),
       limit: z.number().int().min(1).max(50).optional().describe('Maximum results, default 10'),
     },
     annotations: READ_ONLY,
-  }, ({ name, limit }) => run(() => reader.findPlayer(name, limit)))
+  }, ({ name, limit }) => run(() => reader.findPlayer(name, limit, aliasStore.list())))
 
   server.registerTool('query', {
     description: `Run one read-only SQLite SELECT (or WITH ... SELECT) against the match database. Returns columns and rows as JSON, `
@@ -74,7 +81,7 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?:
       + 'minutes; ageMinutes says how old it is. Each player carries player_key, the same key as in the database, so past '
       + 'meetings can be looked up with query.',
     inputSchema: {
-      player: z.string().optional().describe('Part of a player name (Thai or English, case-insensitive), or an exact player_key'),
+      player: z.string().optional().describe('Part of a player name (Thai or English, case-insensitive), a nickname the site knows (e.g. "Ren"), or an exact player_key'),
       tournament: z.string().optional().describe('Part of the tournament name or id'),
       status: z.enum(['scheduled', 'in_progress', 'finished', 'not_scheduled']).optional().describe('Only matches with this status'),
       limit: z.number().int().min(1).max(500).optional().describe('Maximum matches, default 100'),
@@ -83,9 +90,11 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?:
   }, (args) => run(() => {
     const live = readLiveSchedule(liveFile)
     if (!live) throw new Error('No live schedule yet: the app writes it every few minutes while it runs.')
-    const matches = filterLiveSchedule(live, args)
+    const aliases = aliasStore.list()
+    const matches = filterLiveSchedule(live, args, aliases)
     const ageMinutes = Math.max(0, Math.round((Date.now() - Date.parse(live.generatedAt)) / 60_000))
-    return { generatedAt: live.generatedAt, ageMinutes, count: matches.length, matches }
+    const nicknames = args.player ? aliasHits(args.player, aliases).map(a => `${a.key} → ${a.value}`) : []
+    return { generatedAt: live.generatedAt, ageMinutes, ...(nicknames.length && { nicknames }), count: matches.length, matches }
   }))
 
   return server

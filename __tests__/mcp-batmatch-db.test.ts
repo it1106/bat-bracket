@@ -13,9 +13,9 @@ import { buildLiveSchedule, writeLiveSchedule } from '@/lib/match-db/live'
 type TextResult = { content: Array<{ type: string; text: string }>; isError?: boolean }
 const json = (r: unknown) => JSON.parse((r as TextResult).content[0].text)
 
-async function connect(reader: MatchDbReader, liveFile = '/nonexistent/live-schedule.json'): Promise<Client> {
+async function connect(reader: MatchDbReader, liveFile = '/nonexistent/live-schedule.json', aliasFile = '/nonexistent/search-aliases.json'): Promise<Client> {
   const [clientT, serverT] = InMemoryTransport.createLinkedPair()
-  await createBatmatchDbServer(reader, { liveFile }).connect(serverT)
+  await createBatmatchDbServer(reader, { liveFile, aliasFile }).connect(serverT)
   const client = new Client({ name: 'test', version: '0' })
   await client.connect(clientT)
   return client
@@ -103,6 +103,25 @@ describe('live_schedule tool', () => {
     expect(r.matches).toHaveLength(1)
     expect(r.matches[0]).toMatchObject({ round: 'R16', court: 'Court 1', scheduled_time: '13:00', status: 'scheduled' })
     expect(r.matches[0].side2.map((p: { name: string }) => p.name)).toEqual(['Do Yeol CHOI', 'LIM Hyun Woo'])
+    await c.close()
+  })
+
+  test('nicknames from the site search aliases work in find_player and live_schedule', async () => {
+    const liveFile = path.join(dir, 'live-nick.json'), aliasFile = path.join(dir, 'search-aliases.json')
+    fs.writeFileSync(aliasFile, JSON.stringify({ version: 1, aliases: { 'ren-en': 'Ravin CHUCHAISRI', tks: 'ตระกูลสม' } }))
+    const r16 = match({ draw: 'MD U15', round: 'R16', winner: null, scheduledTime: '2026-12-04 13:00:00',
+      team1: [{ name: 'Ravin CHUCHAISRI', playerId: '1' }], team2: [{ name: 'Do Yeol CHOI', playerId: '3' }] })
+    const data = { days: [{ date: '2026-12-04', dateIso: '2026-12-04', label: '' }], currentDate: '2026-12-04',
+      groups: [{ type: 'court', court: 'C', matches: [r16] }] } as never
+    writeLiveSchedule(liveFile, buildLiveSchedule([{ id: 'T1', provider: 'bwf', name: 'Woncheon', data }], '2026-12-04'))
+    const c = await connect(reader, liveFile, aliasFile)
+    const r = json(await c.callTool({ name: 'live_schedule', arguments: { player: 'Ren' } }))
+    expect(r.nicknames).toEqual(['ren-en → Ravin CHUCHAISRI'])
+    expect(r.matches.map((m: { round: string }) => m.round)).toEqual(['R16'])
+    const plain = json(await c.callTool({ name: 'live_schedule', arguments: { player: 'CHOI' } }))
+    expect(plain.nicknames).toBeUndefined()
+    const hits = json(await c.callTool({ name: 'find_player', arguments: { name: 'TKS' } }))
+    expect(hits).toEqual([expect.objectContaining({ name: SEEDED_PLAIN, nickname: 'tks → ตระกูลสม' })])
     await c.close()
   })
 

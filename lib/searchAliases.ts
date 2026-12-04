@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 import { DEFAULT_ALIASES } from './searchAliasDefaults'
+import { expandAliasTerm } from './searchAliasExpand'
 
 // Short codes the user can type in the player-search box that also match
 // a longer expanded term (typically a club or player name). Keys are lowercase.
@@ -37,19 +38,7 @@ export function useSearchAliasesVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => 0)
 }
 
-const MIN_PREFIX = 2
-
-function expandTerm(term: string): string[] {
-  const t = term.trim().toLowerCase()
-  if (!t) return []
-  const expansions =
-    t.length >= MIN_PREFIX
-      ? Object.entries(ALIASES)
-          .filter(([key]) => key.startsWith(t))
-          .map(([, value]) => value.toLowerCase())
-      : []
-  return [t, ...expansions]
-}
+const expandTerm = (term: string): string[] => expandAliasTerm(term, ALIASES)
 
 // Parse a query into AND-groups separated by '&'. Within each group, '|'
 // adds explicit OR alternatives, and every term still gets alias expansion.

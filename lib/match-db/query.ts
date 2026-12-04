@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { matchDbPath, SCHEMA_NOTES } from './schema'
+import { aliasHits } from '../searchAliasExpand'
 
 export const MAX_ROWS = 500
 export const QUERY_TIMEOUT_MS = 5000
@@ -23,7 +24,11 @@ export class QueryRejected extends Error {
 export interface QueryResult { columns: string[]; rows: unknown[][]; rowCount: number; truncated: boolean }
 export interface SchemaTable { name: string; type: 'table' | 'view'; rows: number; columns: Array<{ name: string; type: string }> }
 export interface SchemaDescription { builtAt: string; sourceVersion: string; tables: SchemaTable[]; notes: string }
-export interface PlayerHit { provider: string; playerKey: string; name: string; club: string | null; country: string | null; birthYear: number | null; matches: number }
+export interface PlayerHit {
+  provider: string; playerKey: string; name: string; club: string | null; country: string | null; birthYear: number | null; matches: number
+  /** Set when the player was found through a nickname: "ren → รวิณ". */
+  nickname?: string
+}
 
 const RUNNER = path.join(__dirname, 'query-runner.cjs')
 
@@ -107,17 +112,30 @@ export class MatchDbReader {
     return { builtAt: meta.built_at ?? '', sourceVersion: meta.source_version ?? '', tables, notes: SCHEMA_NOTES }
   }
 
-  findPlayer(text: string, limit = 10): PlayerHit[] {
-    const q = text.trim().replace(/\s+/g, ' ').toLowerCase()
+  /** Players whose name contains `text`, or the full name of a nickname
+   *  (`aliases`, the site's search aliases) that `text` calls up. Nickname
+   *  hits come first. */
+  findPlayer(text: string, limit = 10, aliases: Readonly<Record<string, string>> = {}): PlayerHit[] {
+    const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+    const q = norm(text)
     if (!q) return []
-    const like = `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`
-    return this.handle().prepare(`
+    const nicknames = aliasHits(q, aliases).map(a => ({ label: `${a.key} → ${a.value}`, name: norm(a.value) })).filter(a => a.name)
+    const like = (s: string) => `%${s.replace(/[\\%_]/g, c => `\\${c}`)}%`
+    const byNickname = nicknames.map(() => `lower(p.display_name) LIKE ? ESCAPE '\\'`).join(' OR ') || '0'
+    const hits = this.handle().prepare(`
       SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country, p.birth_year AS birthYear,
-        (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches
+        (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches,
+        (${byNickname}) AS viaNickname
       FROM players p
-      WHERE lower(p.display_name) LIKE ? ESCAPE '\\'
-      ORDER BY matches DESC, p.display_name
-      LIMIT ?`).all(like, Math.max(1, Math.min(50, limit))) as PlayerHit[]
+      WHERE lower(p.display_name) LIKE ? ESCAPE '\\' OR (${byNickname})
+      ORDER BY viaNickname DESC, matches DESC, p.display_name
+      LIMIT ?`).all(
+      ...nicknames.map(n => like(n.name)), like(q), ...nicknames.map(n => like(n.name)), Math.max(1, Math.min(50, limit)),
+    ) as Array<PlayerHit & { viaNickname: number }>
+    return hits.map(({ viaNickname, ...hit }) => {
+      const nickname = viaNickname ? nicknames.find(n => (hit.name || '').toLowerCase().includes(n.name))?.label : undefined
+      return nickname ? { ...hit, nickname } : hit
+    })
   }
 
   /** Runs one read-only statement in a child process, killed after

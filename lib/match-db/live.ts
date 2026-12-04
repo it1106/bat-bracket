@@ -14,6 +14,7 @@ import path from 'path'
 import type { BracketRound, MatchEntry, MatchesData, MatchPlayer } from '../types'
 import { isResolvedMatch, nameToSlug, normalizeRound, stripSeed } from '../playerIndex'
 import { parseEventLabel, seedOf } from './build'
+import { expandAliasTerm } from '../searchAliasExpand'
 
 /** not_scheduled: the bracket has the match-up (or one side of it) but no
  *  time or court yet. */
@@ -205,8 +206,11 @@ export interface LiveFilter {
 
 const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
-export function filterLiveSchedule(s: LiveSchedule, f: LiveFilter): LiveMatch[] {
+/** `aliases` (the site's search aliases) let `f.player` be a nickname: it
+ *  then also matches the full names its aliases give. */
+export function filterLiveSchedule(s: LiveSchedule, f: LiveFilter, aliases: Readonly<Record<string, string>> = {}): LiveMatch[] {
   const player = f.player ? norm(f.player) : ''
+  const names = player ? Array.from(new Set(expandAliasTerm(player, aliases).map(norm).filter(Boolean))) : []
   const tournament = f.tournament ? norm(f.tournament) : ''
   const limit = Math.max(1, Math.min(500, f.limit ?? 100))
   return s.matches.filter(m => {
@@ -214,7 +218,7 @@ export function filterLiveSchedule(s: LiveSchedule, f: LiveFilter): LiveMatch[] 
     if (tournament && !norm(m.tournament_name).includes(tournament) && !m.tournament_id.toLowerCase().includes(tournament)) return false
     const everyone = [m.side1, m.side2, m.side1_from?.side1, m.side1_from?.side2, m.side2_from?.side1, m.side2_from?.side2]
       .flatMap(x => x ?? [])
-    if (player && !everyone.some(p => norm(p.name).includes(player) || p.player_key === f.player!.trim())) return false
+    if (player && !everyone.some(p => names.some(n => norm(p.name).includes(n)) || p.player_key === f.player!.trim())) return false
     return true
   }).slice(0, limit)
 }

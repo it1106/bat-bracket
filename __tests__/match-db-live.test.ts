@@ -94,6 +94,12 @@ describe('filterLiveSchedule', () => {
     expect(filterLiveSchedule(s, { tournament: 't-bat' })).toHaveLength(1)
   })
 
+  test('a nickname matches every name its aliases give', () => {
+    const nicknames = { ren: 'รวิณ', 'ren-en': 'Ravin CHUCHAISRI' }
+    expect(filterLiveSchedule(s, { player: 'Ren' }, nicknames).map(m => m.event_name)).toEqual(['MD U15', 'BD U15'])
+    expect(filterLiveSchedule(s, { player: 'Ren' })).toEqual([])
+  })
+
   test('limit', () => {
     expect(filterLiveSchedule(s, { limit: 2 })).toHaveLength(2)
   })

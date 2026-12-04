@@ -133,6 +133,40 @@ describe('MatchDbReader', () => {
   })
 })
 
+describe('findPlayer with nicknames', () => {
+  const NICKNAMES = { ren: 'รวิณ', 'ren-en': 'Ravin CHUCHAISRI' }
+  let dir: string, reader: MatchDbReader
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-nick-'))
+    const file = path.join(dir, 'batmatch.db')
+    const win = (a: string, b: string, id: string) => match({ draw: 'MS', eventName: 'MS-U15', winner: 1,
+      scores: [{ t1: 21, t2: 5 }, { t1: 21, t2: 5 }], team1: [{ name: a, playerId: `${id}a` }], team2: [{ name: b, playerId: `${id}b` }] })
+    // Lorenzo has more matches, so plain "ren" alone would list him first.
+    const bwf = tournament('T-NB', 'Nick Open', '2026-08-01', [
+      win('Lorenzo RENZI', 'X ONE', '1'), win('Lorenzo RENZI', 'X TWO', '2'), win('Lorenzo RENZI', 'X THREE', '3'),
+      win('Ravin CHUCHAISRI', 'X FOUR', '4'),
+    ])
+    const bat = tournament('T-NT', 'BAT Nick', '2026-08-01', [win('รวิณ ชูชัยศรี', 'ก ข', '5')])
+    writeMatchDb(file, { byProvider: { bat: [bat], bwf: [bwf] }, levels: {}, links: [], sourceVersion: 'sv' })
+    reader = new MatchDbReader(file)
+  })
+  afterAll(() => { reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  test('a nickname finds the players its aliases name, first, saying which alias matched', () => {
+    const hits = reader.findPlayer('Ren', 10, NICKNAMES)
+    expect(hits.slice(0, 2).map(h => [h.name, h.nickname]).sort()).toEqual([
+      ['Ravin CHUCHAISRI', 'ren-en → Ravin CHUCHAISRI'], ['รวิณ ชูชัยศรี', 'ren → รวิณ'],
+    ])
+    expect(hits[2]).toMatchObject({ name: 'Lorenzo RENZI' })
+    expect(hits[2].nickname).toBeUndefined()
+    expect(reader.findPlayer('ren', 2, NICKNAMES).map(h => h.name).sort()).toEqual(['Ravin CHUCHAISRI', 'รวิณ ชูชัยศรี'])
+  })
+
+  test('without aliases it is a plain name search', () => {
+    expect(reader.findPlayer('ren').map(h => h.name)).toEqual(['Lorenzo RENZI'])
+  })
+})
+
 describe('names with odd spacing', () => {
   test('findPlayer matches names stored with double spaces', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-sp-'))

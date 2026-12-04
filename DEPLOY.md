@@ -277,6 +277,15 @@ shows as unplayed, it asks for that bracket once (`refreshBracketForResult`),
 which is the only upstream request this can cause. A failed write logs
 `[live-schedule] write failed err=...`.
 
+`find_player` and `live_schedule` also take **nicknames**: the site's search
+aliases (managed on /bmstats, kept in `.cache/search-aliases.json`), expanded
+the way the search box does (any alias whose short name starts with the term,
+at least 2 characters; `lib/searchAliasExpand.ts`). Nickname hits come first in
+`find_player`, marked `nickname: "ren → รวิณ"`; `live_schedule` lists the
+aliases it applied in `nicknames`. An alias names one full name, so a player
+known by a Thai (BAT) and an English (BWF) name needs one alias for each, e.g.
+`ren` → `รวิณ` and `ren-en` → `Ravin CHUCHAISRI`: typing `ren` calls up both.
+
 Absolute paths on purpose: a non-interactive SSH session starts in `/root`,
 and nothing may print to stdout before the MCP stream (logs go to stderr).
 `tsx` is a devDependency, so keep the deploy's plain `npm install` (no

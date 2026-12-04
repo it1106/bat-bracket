@@ -122,7 +122,7 @@ LEFT JOIN players pl ON pl.provider = mp.provider AND pl.player_key = mp.player_
 /** Conventions the AI needs before writing SQL. Returned by describe_schema. */
 export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - provider: 'bat' = Badminton Association of Thailand (junior/national, names mostly Thai); 'bwf' = BWF international events. The same person can appear under both; players.linked_key holds their key on the other provider when known.
-- player_key is the player's slug (also the /player/<slug> URL on batmatch.app). Names are often Thai: call find_player first to get the right key, then filter by provider + player_key.
+- player_key is the player's slug (also the /player/<slug> URL on batmatch.app). Names are often Thai: call find_player first to get the right key, then filter by provider + player_key. find_player also takes nicknames the site knows (e.g. "Ren").
 - One row per match in matches; match_players has one row per player (side 1 or 2, position 0/1 for doubles partners); match_sets has the points per set.
 - discipline: MS, WS, MD, WD, XD (BAT boys/girls events are mapped: BS->MS, GS->WS, BD->MD, GD->WD). age_group: 'U11', 'U13', 'U15', 'U17', 'U19' for junior events; NULL for open, veteran (e.g. 'MS30-34') and other events — event_name always has the full label.
 - round: R256, R128, R64, R32, R16, QF, SF, Final, or RR (group / round-robin / unknown).
