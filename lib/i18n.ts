@@ -111,7 +111,6 @@ export type TKey =
   | 'onlinePeakTooltip'
   | 'onlineUsers'
   | 'onlineUsersTooltip'
-  | 'olderEvents'
   | 'showOlderEvents'
   | 'showPast'
   | 'hidePast'
@@ -459,7 +458,6 @@ const dict: Record<Lang, Record<TKey, string>> = {
     onlinePeakTooltip: 'Most people viewing BATMatch at the same time today',
     onlineUsers: '{n} today',
     onlineUsersTooltip: 'Browsers that opened BATMatch today (since midnight, Bangkok time)',
-    olderEvents: 'Older Events',
     showOlderEvents: 'Show older events…',
     showPast: 'Show past',
     hidePast: 'Hide past',
@@ -842,7 +840,6 @@ const dict: Record<Lang, Record<TKey, string>> = {
     onlinePeakTooltip: 'จำนวนผู้ที่เปิดดู BATMatch พร้อมกันสูงสุดของวันนี้',
     onlineUsers: 'วันนี้ {n}',
     onlineUsersTooltip: 'จำนวนเบราว์เซอร์ที่เปิดดู BATMatch ในวันนี้ (นับตั้งแต่เที่ยงคืน เวลาไทย)',
-    olderEvents: 'รายการก่อนหน้า',
     showOlderEvents: 'แสดงรายการก่อนหน้า…',
     showPast: 'แสดงรายการเก่า',
     hidePast: 'ซ่อนรายการเก่า',

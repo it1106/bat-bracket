@@ -1,9 +1,8 @@
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { listAllTournaments } from '@/lib/tournaments-registry'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { mergeForApi } from '@/lib/tournaments-merge'
 import { parseTournamentsTxt } from '@/lib/tournaments-txt'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 
 /** The BAT tournaments match alerts can be followed in, by upper-case id:
  *  those listed by hand in public/tournaments.txt (the registry) and those
@@ -45,7 +44,7 @@ export async function alertTournaments(): Promise<Map<string, { done: boolean }>
 export async function publicationTournaments(): Promise<Array<{ id: string; name: string; done: boolean }>> {
   let txt: ReturnType<typeof parseTournamentsTxt>
   try {
-    txt = parseTournamentsTxt(readFileSync(join(process.cwd(), 'public', 'tournaments.txt'), 'utf-8'))
+    txt = parseTournamentsTxt(readTournamentsTxt())
   } catch {
     // No list, nothing to publish about. The next pass tries again.
     return []

@@ -51,6 +51,16 @@ describe('tournaments registry', () => {
     ]))
   })
 
+  it('includes tournaments moved to the archive folder', () => {
+    const dir = path.join(tmpDir, 'public', 'tournaments-archive')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'bat-2025.txt'), 'DDDD4444-2222-3333-4444-555555555555 Old BAT [done]\n')
+    _refreshRegistryForTesting(tmpDir)
+    expect(listAllTournaments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'DDDD4444-2222-3333-4444-555555555555', provider: 'bat', done: true }),
+    ]))
+  })
+
   describe('BWF tournaments finish by their end date', () => {
     const DAY = 24 * 60 * 60_000
     // Calendar day in Bangkok, the way the site counts days.

@@ -57,6 +57,7 @@ import {
 } from '@/lib/searchSuggestions'
 import { setPersonProps, track } from '@/lib/analytics'
 import { getTodayIso } from '@/lib/today'
+import { groupOlderEvents } from '@/lib/olderEventGroups'
 import type { BracketData, ApiError, TournamentInfo, DrawInfo, MatchDay, MatchScheduleGroup, MatchesData, PlayerProfile, H2HData, MatchEntry, EventBundle, TournamentOverview, SeedEvent } from '@/lib/types'
 
 // Sentinel <option> value for the dropdown's "Show older events…" entry.
@@ -1174,11 +1175,15 @@ export default function Home() {
                 </optgroup>
               )}
               {showOlderPast && olderPastTournaments.length > 0 && (
-                <optgroup label={t('olderEvents')}>
-                  {olderPastTournaments.map((tn) => (
-                    <option key={tn.id} value={tn.id}>{tournamentLabel(tn)}</option>
-                  ))}
-                </optgroup>
+                // One group per provider and year (BAT 2026, BAT 2025, BWF 2026…)
+                // so a long history stays scannable.
+                groupOlderEvents(olderPastTournaments).map((g) => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.items.map((tn) => (
+                      <option key={tn.id} value={tn.id}>{tournamentLabel(tn)}</option>
+                    ))}
+                  </optgroup>
+                ))
               )}
               {!showOlderPast && olderPastTournaments.length > 0 && (
                 <option value={SHOW_OLDER_VALUE}>{t('showOlderEvents')}</option>

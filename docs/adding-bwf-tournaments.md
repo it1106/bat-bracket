@@ -154,6 +154,22 @@ Both rules depend on `endDateIso` in `public/bwf-cache.json`. An entry with an
 empty or missing end date never flips by date. Mark it `[done]` by hand, or
 re-run the seed script to fill the date in.
 
+## Archiving finished events
+
+Lines marked `[done]` can be moved out of `public/tournaments.txt` into
+`public/tournaments-archive/<bat|bwf>-<year>.txt` with:
+
+```bash
+npm run archive-done            # add -- --dry-run to preview
+```
+
+The archive files use the same format and are read together with
+`tournaments.txt` (`lib/tournaments-txt-files.ts`), so archived events still
+count for leaderboards and player pages. In the dropdown they appear under
+"Show older events…", grouped by provider and year, once they are more than
+30 days old. Run it locally, where the caches give each event's start date,
+and commit the result.
+
 ## News pop-up: manually listed tournaments
 
 The site's news pop-up (`components/AnnouncementPopup.tsx`, fed by

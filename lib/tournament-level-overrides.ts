@@ -1,6 +1,5 @@
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { parseTournamentsTxt } from './tournaments-txt'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 
 // Cached reader for the manual `# level <GUID> <n>` overrides in
 // public/tournaments.txt. Shared by the player-page SSR (and any other level
@@ -15,7 +14,7 @@ export function getLevelOverrides(): Map<string, number> {
   const now = Date.now()
   if (cache && now - lastRead < TTL_MS) return cache
   try {
-    const content = readFileSync(join(process.cwd(), 'public', 'tournaments.txt'), 'utf-8')
+    const content = readTournamentsTxt()
     cache = parseTournamentsTxt(content).levelOverrides
   } catch {
     cache = new Map()

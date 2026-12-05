@@ -1,0 +1,8 @@
+# Finished tournaments archived from public/tournaments.txt (bwf-2026).
+# Same format as tournaments.txt; read together with it. Written by `npm run archive-done`.
+@bwf https://bwfbadminton.com/tournament/5726/mith-yonex-pathumthanee-u13-u15-u17-international-junior-2026/ [done]
+@bwf https://bwfbadminton.com/tournament/5738/yonex-sunrise-pembangunan-jaya-raya-junior-international-grand-prix-2026/ [done]
+@bwf https://bwfbadminton.com/tournament/5777/yonex-bty-junior-international-series-2026/ [done]
+@bwf https://bwfbadminton.com/tournament/5774/li-ning-pathumthani-junior-international-challenge-2026/ [done]
+@bwf https://bwfbadminton.com/tournament/5878/wag-badminton-asia-u17-u15-junior-championships-2026/ [done]
+@bwf https://bwfbadminton.com/tournament/5757/philippines-junior-international-series-2026/ [done]

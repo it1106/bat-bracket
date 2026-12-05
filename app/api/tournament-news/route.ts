@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { mergeForApi } from '@/lib/tournaments-merge'
 import { parseTournamentsTxt } from '@/lib/tournaments-txt'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 import { NEWS_MAX, recentlyAddedTournaments, recentUpdates } from '@/lib/tournament-news'
 import { recentlyAddedManual, syncManualSeen } from '@/lib/manual-news'
 import { loadNews } from '@/lib/site-news'
@@ -20,7 +19,7 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   let txt: ReturnType<typeof parseTournamentsTxt>
   try {
-    txt = parseTournamentsTxt(readFileSync(join(process.cwd(), 'public', 'tournaments.txt'), 'utf-8'))
+    txt = parseTournamentsTxt(readTournamentsTxt())
   } catch {
     txt = { manualEntries: [], denySet: new Set(), denyNamePatterns: [], levelOverrides: new Map() }
   }

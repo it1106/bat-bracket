@@ -1,0 +1,3 @@
+# Finished tournaments archived from public/tournaments.txt (bwf-2025).
+# Same format as tournaments.txt; read together with it. Written by `npm run archive-done`.
+@bwf https://bwfbadminton.com/tournament/5413/woncheon-yonex-miryang-korea-junior-international-challenge-2025/ [done]

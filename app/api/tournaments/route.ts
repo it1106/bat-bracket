@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server'
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { readFullCache, isAllPast } from '@/lib/day-cache'
 import { readMeta } from '@/lib/tournament-meta'
 import { resolveBatLevel } from '@/lib/providers/bat-level-runtime'
@@ -8,6 +6,7 @@ import { getTodayIso } from '@/lib/today'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { mergeForApi, sortTournamentsForDropdown } from '@/lib/tournaments-merge'
 import { parseTournamentsTxt as parseFromTxt, type ParsedTxt } from '@/lib/tournaments-txt'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 import { resolveBwfUrl } from '@/lib/providers/bwf/url-resolver-runtime'
 import { bwfPastEndDate, lookupByGuid, lookupUrlByGuid } from '@/lib/providers/bwf/sidecar'
 import type { TournamentInfo } from '@/lib/types'
@@ -26,7 +25,7 @@ export const dynamic = 'force-dynamic'
 
 function parseTournamentsTxt(): ParsedTxt {
   try {
-    const content = readFileSync(join(process.cwd(), 'public', 'tournaments.txt'), 'utf-8')
+    const content = readTournamentsTxt()
     return parseFromTxt(content, {
       onUnresolved: (url) => { resolveBwfUrl(url).catch(() => {}) },
     })

@@ -1,6 +1,5 @@
-import fs from 'fs'
-import path from 'path'
 import { parseTournamentsTxt } from '@/lib/tournaments-txt'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 import { listAllSidecar, lookupByGuid, sidecarLoadFailed } from '@/lib/providers/bwf/sidecar'
 import { dayOf } from '@/lib/presence'
 import type { TournamentRef } from '@/lib/types'
@@ -33,7 +32,7 @@ function buildNow(): void {
   byGuid = new Map()
   const now = Date.now()
   try {
-    const txt = fs.readFileSync(path.join(rootDir, 'public', 'tournaments.txt'), 'utf-8')
+    const txt = readTournamentsTxt(rootDir)
     const parsed = parseTournamentsTxt(txt)
     for (const e of parsed.manualEntries) {
       const id = e.id.toUpperCase()

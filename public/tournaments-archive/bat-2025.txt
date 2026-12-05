@@ -1,0 +1,10 @@
+# Finished tournaments archived from public/tournaments.txt (bat-2025).
+# Same format as tournaments.txt; read together with it. Written by `npm run archive-done`.
+A3EE3350-07F2-431D-98A9-6063B28D82CA Jorakay junior badminton 2025 สนาม 3 สนามแบดมินตัน สปิริตอารีน่า อ.คลองหลวง จ.ปทุมธานี [done]
+66B23CDD-6B60-41BB-892B-A2623EFBDC26 Young-Phrae Master 2025 [done]
+28F6EA5A-BC25-4220-BE00-8ED428AD437C โตโยต้าชิงชนะเลิศแห่งประเทศไทย ประจำปี 2568 [done]
+9CED5A7F-A61B-4414-B1F5-F88950CB55E3 YONEX RISING STAR 2025 [done]
+B169A1C1-6C1E-4D84-9CC8-5C6AD417B94E SPONSOR-REDBULL- YONEX-T.THAILAND CHAMPIONSHIPS 2025 [done]
+05487B03-C1D8-49F5-95A0-DAD43762B65C เทศบาลนครนครสวรรค์ - OPEN CHAMPIONSHIP 2025 [done]
+7919535F-6384-4B39-93BA-EFC55EF37178 THE MALL THAILAND BADMINTON CHAMPIONSHIP 2025 [done]
+52787056-8C40-43F7-875B-EDF8CAE6E6D6 BAT Yonex Phitsanulok Cup 2025 [done]
