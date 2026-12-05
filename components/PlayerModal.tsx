@@ -93,6 +93,17 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
     return activeEventShortNames.some((n) => drawLower === n || drawLower.includes(n) || n.includes(drawLower))
   }
 
+  // The player's own flag, from their entry in any match (BWF only; BAT
+  // matches carry no flags).
+  const selfFlag = (() => {
+    if (!profile?.playerId) return null
+    for (const m of profile.matches) {
+      const me = [...m.team1, ...m.team2].find(p => p.playerId === profile.playerId && p.countryFlagUrl)
+      if (me) return { url: me.countryFlagUrl!, country: me.country ?? '' }
+    }
+    return null
+  })()
+
   // BAT knockout draws only: the path is read from a BAT bracket.
   const pathDraws = profile && onPathClick && (provider ?? 'bat') === 'bat'
     ? knockoutDrawsOf(profile.matches, draws)
@@ -110,7 +121,10 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
         {!loading && profile && (
           <>
             <div className="pm-header">
-              <div className="pm-name">{profile.name}</div>
+              <div className="pm-name">
+                {selfFlag && <img className="pm-flag" src={selfFlag.url} alt={selfFlag.country} />}
+                {profile.name}
+              </div>
               {(profile.club || profile.yob) && (
                 <div className="pm-club">
                   {[profile.club, profile.yob ? `${t('yob')}: ${profile.yob}` : ''].filter(Boolean).join(' · ')}
