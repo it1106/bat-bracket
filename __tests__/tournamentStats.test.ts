@@ -952,7 +952,7 @@ describe('tournamentStats — abbreviated knockout round codes update player sta
   const statusOf = (id: string): string | undefined => {
     const s = aggregate(data, days, {})
     for (const c of s.countryRosters ?? []) {
-      const member = c.roster.find((r) => r.playerId === id)
+      const member = c.roster?.find((r) => r.playerId === id)
       if (member) return member.statusByEvent?.['BS U17']
     }
     return undefined

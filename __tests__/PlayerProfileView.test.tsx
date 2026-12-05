@@ -232,7 +232,7 @@ describe('PlayerProfileView BWF date of birth', () => {
   })
 
   it('does not look up BWF ages for BAT players', () => {
-    const fetchMock = jest.fn(() => Promise.resolve({ ok: false, json: async () => ({}) }))
+    const fetchMock = jest.fn((_url: RequestInfo | URL) => Promise.resolve({ ok: false, json: async () => ({}) }))
     global.fetch = fetchMock as unknown as typeof fetch
     renderProfile({ ...sample, sampleRef: { tournamentId: 'T', playerId: '5' } })
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/bwf/player-ages'))).toBe(false)
