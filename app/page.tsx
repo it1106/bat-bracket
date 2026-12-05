@@ -53,10 +53,12 @@ import {
   andPrefix,
   candidatesFromBracketHtml,
   candidatesFromMatches,
+  currentTerm,
   type Suggestion,
 } from '@/lib/searchSuggestions'
 import { setPersonProps, track } from '@/lib/analytics'
 import { getTodayIso } from '@/lib/today'
+import { usePlayerNameSuggestions } from '@/lib/usePlayerNameSuggestions'
 import { usePlayerTournamentFilter } from '@/lib/usePlayerTournamentFilter'
 import { tournamentLabel } from '@/lib/tournamentLabel'
 import { groupOlderEvents } from '@/lib/olderEventGroups'
@@ -289,6 +291,9 @@ export default function Home() {
     [tournaments],
   )
   const playerTournamentIds = usePlayerTournamentFilter(playerQuery, openTournamentIds)
+  // With no tournament open there are no matches to suggest names from, so
+  // the box suggests players from the cross-tournament index instead.
+  const indexNameSuggestions = usePlayerNameSuggestions(currentTerm(playerQuery).text, !selectedTournament)
   const searchCandidates: Suggestion[] = useMemo(() => {
     if (viewMode === 'bracket') {
       // A bracket is one draw, highlighted with a flat OR over the query, so
@@ -1270,7 +1275,7 @@ export default function Home() {
                 ref={playerSearchRef}
                 value={playerQuery}
                 onChange={setPlayerQuery}
-                candidates={searchCandidates}
+                candidates={selectedTournament ? searchCandidates : indexNameSuggestions}
               />
               {/* The checkboxes act on a match list, which the stats tab and the
                   no-tournament state don't have. */}
