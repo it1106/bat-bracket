@@ -1179,6 +1179,18 @@ html[lang="th"] .pm-section-title {
   cursor: pointer;
 }
 
+/* BWF match feeds send round (circle) flags, 512x512. */
+.pm-flag {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  object-fit: cover;
+  border-radius: 50%;
+  vertical-align: -0.12em;
+  margin-right: 0.4em;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 .pm-player-link:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -3120,14 +3132,15 @@ html.dark .ms-match--next-opp {
 .pp-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px;
   color: var(--muted); font-size: calc(13px * var(--text-scale)); }
 .pp-meta strong { color: var(--fg); font-weight: 600; }
-.pp-meta-flag {
+.pp-name-flag {
   display: inline-block;
-  width: 16px;
-  height: 12px;
+  width: 1.33em;
+  height: 1em;
   object-fit: cover;
-  border-radius: 1px;
-  vertical-align: -1px;
-  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -0.1em;
+  margin-right: 0.4em;
+  box-shadow: 0 0 0 1px var(--border);
 }
 .pp-badges { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .pp-rank-badge { display: inline-flex; align-items: center; gap: 6px;

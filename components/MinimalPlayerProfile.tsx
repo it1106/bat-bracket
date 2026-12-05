@@ -69,13 +69,16 @@ export default function MinimalPlayerProfile({
     <div className="pp-page">
       <a href="/leaderboards" className="pp-back" onClick={goBack}>← Back</a>
       <div className="pp-hdr">
-        <h1>{displayName}</h1>
+        <h1>
+          {countryFlagUrl && (
+            <img className="pp-name-flag" src={countryFlagUrl} alt={country} />
+          )}
+          {displayName}
+        </h1>
         <div className="pp-meta">
           {country && (
             <span>
-              {countryFlagUrl
-                ? <img className="pp-meta-flag" src={countryFlagUrl} alt="" />
-                : '🌐 '}
+              {!countryFlagUrl && '🌐 '}
               <strong>{country}</strong>
             </span>
           )}

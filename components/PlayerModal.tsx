@@ -6,6 +6,9 @@ import type { PlayerProfile, MatchEntry, ProviderTag, DrawInfo } from '@/lib/typ
 import { knockoutDrawsOf } from '@/lib/pathDraws'
 import FollowButton from '@/components/FollowButton'
 import { useLanguage } from '@/lib/LanguageContext'
+import { roundStageRank } from '@/lib/i18n'
+import { formatDob } from '@/lib/age'
+import { fetchBwfAges, type BwfAge } from '@/lib/bwfAgesClient'
 import { pct } from '@/lib/playerStats'
 import { formatMatchTime, upcomingCourt, upcomingMatchNo } from '@/lib/upcoming-match'
 
@@ -56,6 +59,19 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
       .catch(() => { /* silent — modal still works without the link */ })
   }, [profile?.name, provider])
 
+  // BWF date of birth and age, looked up by the player's BWF id. Stays empty
+  // when BWF has no date of birth on file or the lookup fails.
+  const bwfPlayerId = (provider ?? 'bat') === 'bwf' ? profile?.playerId ?? '' : ''
+  const [bwfAge, setBwfAge] = useState<BwfAge | null>(null)
+  useEffect(() => {
+    setBwfAge(null)
+    if (!bwfPlayerId) return
+    let cancelled = false
+    void fetchBwfAges([bwfPlayerId], { cancelled: () => cancelled })
+      .then((ages) => { if (!cancelled) setBwfAge(ages[bwfPlayerId] ?? null) })
+    return () => { cancelled = true }
+  }, [bwfPlayerId])
+
   const toggleEvent = (id: string) => {
     setActiveEventIds((prev) => {
       const next = new Set(prev)
@@ -98,6 +114,12 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
               {(profile.club || profile.yob) && (
                 <div className="pm-club">
                   {[profile.club, profile.yob ? `${t('yob')}: ${profile.yob}` : ''].filter(Boolean).join(' · ')}
+                </div>
+              )}
+              {bwfAge?.dob && (
+                <div className="pm-club pm-dob">
+                  🎂 {formatDob(bwfAge.dob, lang)}
+                  {bwfAge.age != null && <> · {t('ppAgeYears').replace('{n}', String(bwfAge.age))}</>}
                 </div>
               )}
               {fullProfile && (
@@ -195,7 +217,12 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
               <div className="pm-section">
                 <div className="pm-section-title">{t('matchResults')}</div>
                 <div className="pm-matches">
-                  {profile.matches.filter(m => m.team1.length > 0 && m.team2.length > 0 && matchInActiveEvent(m)).map((m, i) => {
+                  {profile.matches
+                    .map((m, idx) => ({ m, idx }))
+                    .filter(({ m }) => m.team1.length > 0 && m.team2.length > 0 && matchInActiveEvent(m))
+                    // Earliest round first (R128 … QF, SF, F); ties keep feed order.
+                    .sort((a, b) => roundStageRank(a.m.round) - roundStageRank(b.m.round) || a.idx - b.idx)
+                    .map(({ m }, i) => {
                     const renderName = (p: import('@/lib/types').MatchPlayer, pi: number, teamNum: 1 | 2) => {
                       const isProfilePlayer = !!profile.playerId && p.playerId === profile.playerId
                       const dotClass = isProfilePlayer && m.winner !== null
@@ -206,7 +233,12 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
                           key={pi}
                           className={`${onPlayerClick && p.playerId ? 'pm-player-link' : ''}${dotClass}`}
                           onClick={onPlayerClick && p.playerId ? () => onPlayerClick(p.playerId) : undefined}
-                        >{p.name}</div>
+                        >
+                          {p.countryFlagUrl && (
+                            <img className="pm-flag" src={p.countryFlagUrl} alt={p.country ?? ''} />
+                          )}
+                          {p.name}
+                        </div>
                       )
                     }
                     // A match still to be played says where and when instead of

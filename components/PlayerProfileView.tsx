@@ -168,7 +168,12 @@ export default function PlayerProfileView({ record, playerRankings, rankingPubli
     <div className="pp-page">
       <a href="/leaderboards" className="pp-back" onClick={goBack}>← {t('ppBack')}</a>
       <div className="pp-hdr">
-        <h1>{record.displayName}</h1>
+        <h1>
+          {countryFlagUrl && (
+            <img className="pp-name-flag" src={countryFlagUrl} alt={record.country || ''} />
+          )}
+          {record.displayName}
+        </h1>
         <div className="pp-meta">
           {record.clubs[0] && <span>🏛 <strong>{record.clubs[0]}</strong></span>}
           {extra?.yob && <span>🎂 <strong>{extra.yob}</strong></span>}
@@ -180,9 +185,7 @@ export default function PlayerProfileView({ record, playerRankings, rankingPubli
           )}
           {record.country && (
             <span>
-              {countryFlagUrl
-                ? <img className="pp-meta-flag" src={countryFlagUrl} alt="" />
-                : '🌐 '}
+              {!countryFlagUrl && '🌐 '}
               <strong>{record.country}</strong>
             </span>
           )}

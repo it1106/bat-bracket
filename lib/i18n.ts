@@ -32,6 +32,24 @@ function normalizeRound(name: string): { kind: 'final' | 'semi' | 'quarter' | 'r
   return { kind: 'raw', raw: t }
 }
 
+/**
+ * Where a round sits in a draw, earliest first: sort ascending to list a
+ * player's matches from their first round to the final. Group/unknown rounds
+ * come before any knockout round. "R64"-style codes (a power of two, 8 or
+ * more) mean round-of-n, not the 64th round.
+ */
+export function roundStageRank(name: string): number {
+  const r = normalizeRound(name)
+  if (r.kind === 'final') return 100
+  if (r.kind === 'semi') return 99
+  if (r.kind === 'quarter') return 98
+  const n = r.n ?? 0
+  const isRoundOf = r.kind === 'roundOf' || (r.kind === 'round' && n >= 8 && (n & (n - 1)) === 0)
+  if (isRoundOf && n > 0) return 100 - Math.log2(n)
+  if (r.kind === 'round') return n
+  return 0
+}
+
 export function longRoundL(name: string, lang: Lang = 'en'): string {
   const r = normalizeRound(name)
   if (lang === 'th') {
