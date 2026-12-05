@@ -57,6 +57,7 @@ import {
 } from '@/lib/searchSuggestions'
 import { setPersonProps, track } from '@/lib/analytics'
 import { getTodayIso } from '@/lib/today'
+import { tournamentLabel } from '@/lib/tournamentLabel'
 import { groupOlderEvents } from '@/lib/olderEventGroups'
 import type { BracketData, ApiError, TournamentInfo, DrawInfo, MatchDay, MatchScheduleGroup, MatchesData, PlayerProfile, H2HData, MatchEntry, EventBundle, TournamentOverview, SeedEvent } from '@/lib/types'
 
@@ -69,10 +70,6 @@ function isApiError(data: unknown): data is ApiError {
 
 // Dropdown label: tournament name with the BAT level appended as e.g. "(L2)",
 // only when a positive level is known. BWF/unknown entries render bare.
-function tournamentLabel(tn: TournamentInfo): string {
-  return tn.level && tn.level > 0 ? `${tn.name} (L${tn.level})` : tn.name
-}
-
 async function safeJson(res: Response): Promise<unknown> {
   const text = await res.text()
   try {
@@ -1075,7 +1072,7 @@ export default function Home() {
       && (!tn.done || recentPastTournaments.includes(tn) || (showOlderPast && olderPastTournaments.includes(tn))))
   const selectedOutsideLabel = (() => {
     const tn = tournaments.find((x) => x.id === selectedTournament)
-    return tn ? tournamentLabel(tn) : tournamentName || selectedTournament
+    return tn ? tournamentLabel(tn, lang) : tournamentName || selectedTournament
   })()
 
   // Tournaments are admitted once their seeded entries appear, which is days
@@ -1165,22 +1162,22 @@ export default function Home() {
                 {loadingTournaments ? t('loading') : t('selectTournament')}
               </option>
               {tournaments.filter((tn) => !tn.done).map((tn) => (
-                <option key={tn.id} value={tn.id}>{tournamentLabel(tn)}</option>
+                <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
               ))}
               {recentPastTournaments.length > 0 && (
                 <optgroup label={t('pastEvents')}>
                   {recentPastTournaments.map((tn) => (
-                    <option key={tn.id} value={tn.id}>{tournamentLabel(tn)}</option>
+                    <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
                   ))}
                 </optgroup>
               )}
               {showOlderPast && olderPastTournaments.length > 0 && (
-                // One group per provider and year (BAT 2026, BAT 2025, BWF 2026…)
+                // One group per year and provider (BAT 2026, BWF 2026, BAT 2025…)
                 // so a long history stays scannable.
                 groupOlderEvents(olderPastTournaments).map((g) => (
                   <optgroup key={g.label} label={g.label}>
                     {g.items.map((tn) => (
-                      <option key={tn.id} value={tn.id}>{tournamentLabel(tn)}</option>
+                      <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
                     ))}
                   </optgroup>
                 ))

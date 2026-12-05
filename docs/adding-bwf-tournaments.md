@@ -166,7 +166,7 @@ npm run archive-done            # add -- --dry-run to preview
 The archive files use the same format and are read together with
 `tournaments.txt` (`lib/tournaments-txt-files.ts`), so archived events still
 count for leaderboards and player pages. In the dropdown they appear under
-"Show older events…", grouped by provider and year, once they are more than
+"Show older events…", grouped by year and provider, once they are more than
 30 days old. Run it locally, where the caches give each event's start date,
 and commit the result.
 

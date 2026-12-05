@@ -7,7 +7,7 @@ export interface OlderEventGroup {
 }
 
 /** Split the dropdown's "older events" into one group per provider and start
- *  year: BAT before BWF, newest year first, undated last. Entries keep their
+ *  year: newest year first, BAT before BWF within a year, undated last. Entries keep their
  *  incoming order inside a group (the API already sorts done ones newest
  *  first). */
 export function groupOlderEvents(events: TournamentInfo[]): OlderEventGroup[] {
@@ -25,8 +25,8 @@ export function groupOlderEvents(events: TournamentInfo[]): OlderEventGroup[] {
   }
   return Array.from(byKey.values())
     .sort((a, b) =>
-      a.provider.localeCompare(b.provider)
-      || (a.year === '' ? 1 : 0) - (b.year === '' ? 1 : 0)
-      || b.year.localeCompare(a.year))
+      (a.year === '' ? 1 : 0) - (b.year === '' ? 1 : 0)
+      || b.year.localeCompare(a.year)
+      || a.provider.localeCompare(b.provider))
     .map(({ label, items }) => ({ label, items }))
 }

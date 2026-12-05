@@ -5,7 +5,7 @@ const t = (id: string, startDateIso?: string, provider?: 'bat' | 'bwf'): Tournam
   ({ id, name: id, done: true, ...(startDateIso && { startDateIso }), ...(provider && { provider }) })
 
 describe('groupOlderEvents', () => {
-  it('groups by provider (BAT first), then year (newest first), keeping input order inside', () => {
+  it('groups by year (newest first), then provider (BAT first), keeping input order inside', () => {
     const groups = groupOlderEvents([
       t('b1', '2026-03-01'),
       t('w1', '2026-05-01', 'bwf'),
@@ -15,13 +15,13 @@ describe('groupOlderEvents', () => {
     ])
     expect(groups.map((g) => [g.label, g.items.map((x) => x.id)])).toEqual([
       ['BAT 2026', ['b1', 'b2']],
-      ['BAT 2025', ['b3']],
       ['BWF 2026', ['w1']],
+      ['BAT 2025', ['b3']],
       ['BWF 2025', ['w2']],
     ])
   })
 
-  it('puts undated entries last within their provider', () => {
+  it('puts undated entries last', () => {
     const groups = groupOlderEvents([t('u'), t('b', '2025-01-01')])
     expect(groups.map((g) => g.label)).toEqual(['BAT 2025', 'BAT'])
   })
