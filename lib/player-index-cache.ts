@@ -13,7 +13,15 @@ function identityMapPath(): string { return path.join(root, 'player-identity-map
 // Parsed-result memo keyed by file mtime. The index is ~10 MB; re-parsing it on
 // every /api/players/exists (one per modal open) and every profile view is
 // wasteful. Reuse the parse until the file's mtime changes (i.e. a rebuild).
-const parseMemo = new Map<string, { mtimeMs: number; value: unknown }>()
+// Both maps live on globalThis: every copy of this module Next loads (route
+// bundles can each get one) then shares one parse, instead of each holding
+// its own copy of a 100+ MB index, and a warm-up done through one route
+// serves the others.
+const memoState = globalThis as typeof globalThis & {
+  __playerIndexParseMemo?: Map<string, { mtimeMs: number; value: unknown }>
+  __playerIndexInflight?: Map<string, Promise<unknown>>
+}
+const parseMemo = (memoState.__playerIndexParseMemo ??= new Map<string, { mtimeMs: number; value: unknown }>())
 
 // One read per file at a time. The combined index has grown past 160 MB, and
 // reading it costs roughly a gigabyte of heap: the decoded string, then the
@@ -21,7 +29,7 @@ const parseMemo = new Map<string, { mtimeMs: number; value: unknown }>()
 // pushed the worker past its limit — right after a restart, when the memo is
 // empty and a burst of player requests lands at once, two or three of them
 // together were enough to exhaust the heap. Followers wait for the one read.
-const inflight = new Map<string, Promise<unknown>>()
+const inflight = (memoState.__playerIndexInflight ??= new Map<string, Promise<unknown>>())
 
 async function readJsonMemo<T>(file: string): Promise<T | null> {
   try {

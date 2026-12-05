@@ -45,6 +45,8 @@ interface BracketCacheState {
   coldLoads: Map<string, Promise<void>>
   // Entrant count per bracket key (lowercased), kept for tournaments left on disk.
   entrantCounts: Map<string, number>
+  /** Tournaments whose /Players roster has been read this process. */
+  playerRosterFetched?: Set<string>
   // Draws of an on-demand tournament whose raw HTML is loaded but not yet parsed.
   unparsed: Map<string, { ts: number; done?: true }>
   // The one-time restore from disk, shared by whoever asks for it first.
@@ -105,7 +107,10 @@ export function extractPlayerClubs(html: string, guid: string): void {
 // Per-tournament guard so we only POST to /Players/GetPlayersContent once
 // per process. The roster doesn't change mid-tournament in any meaningful
 // way; if the call fails we leave this unset so a later retry can succeed.
-const playerRosterFetched = new Set<string>()
+// Kept in the process-wide state with the names it guards: a second copy of
+// this module (a route bundle Next loaded separately) must see the roster as
+// read, or the boot warm-up of the search filter goes to waste.
+const playerRosterFetched = (state.playerRosterFetched ??= new Set<string>())
 
 // Pulls the full player roster (including everyone the bracket scan would
 // miss because they haven't been slotted into a displayed row yet) and

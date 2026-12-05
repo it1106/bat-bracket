@@ -63,6 +63,18 @@ export async function register() {
       } catch (err) {
         console.warn('[player-index] boot rebuild failed:', err)
       }
+      // Warm the search box's tournament filter now the index is built: load
+      // the player indexes and read the BAT entry rosters of open tournaments,
+      // so the first player search after a deploy is fast.
+      try {
+        const { warmPlayerSearch } = await import('./lib/player-search-warm')
+        const { internalHeaders } = await import('./lib/internal-token')
+        const port = process.env.PORT || '3000'
+        const w = await warmPlayerSearch(`http://127.0.0.1:${port}`, internalHeaders)
+        console.log(`[player-search] boot warm: ok=${w.ok} open=${w.open} ms=${w.ms}`)
+      } catch (err) {
+        console.warn('[player-search] boot warm failed:', err)
+      }
       // Preload stats cache for every already-pinned tournament. The
       // generator is a no-op when an envelope is already current, so this
       // pass is cheap on subsequent boots — it only does real work for the
@@ -154,6 +166,12 @@ export async function register() {
         const msg = err instanceof Error ? err.message : 'unknown'
         console.warn(`[matches-warm] tick failed: ${msg}`)
       }
+      // Keep the search box's tournament filter warm too: rosters of newly
+      // discovered tournaments and a rebuilt player index get loaded here
+      // rather than by someone's search. Near-free when nothing changed.
+      const { warmPlayerSearch } = await import('./lib/player-search-warm')
+      const w = await warmPlayerSearch(warmOrigin, warmHeaders)
+      if (!w.ok || w.ms > 2000) console.log(`[player-search] warm: ok=${w.ok} open=${w.open} ms=${w.ms}`)
     }
     setInterval(warmTick, 4 * 60 * 1000)
 
