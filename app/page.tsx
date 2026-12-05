@@ -57,6 +57,7 @@ import {
 } from '@/lib/searchSuggestions'
 import { setPersonProps, track } from '@/lib/analytics'
 import { getTodayIso } from '@/lib/today'
+import { usePlayerTournamentFilter } from '@/lib/usePlayerTournamentFilter'
 import { tournamentLabel } from '@/lib/tournamentLabel'
 import { groupOlderEvents } from '@/lib/olderEventGroups'
 import type { BracketData, ApiError, TournamentInfo, DrawInfo, MatchDay, MatchScheduleGroup, MatchesData, PlayerProfile, H2HData, MatchEntry, EventBundle, TournamentOverview, SeedEvent } from '@/lib/types'
@@ -280,6 +281,14 @@ export default function Home() {
   // Already-typed AND groups ("BS U15 & " in "BS U15 & som") narrow the view
   // first, so the list never offers a name that the rest of the query excludes.
   const searchPrefix = andPrefix(playerQuery)
+  // Tournaments to keep in the dropdown for the players named in the search
+  // box: finished ones they played in, running/upcoming ones they entered.
+  // Null when the query names no player.
+  const openTournamentIds = useMemo(
+    () => tournaments.filter((tn) => !tn.done).map((tn) => tn.id.toUpperCase()).slice(0, 30),
+    [tournaments],
+  )
+  const playerTournamentIds = usePlayerTournamentFilter(playerQuery, openTournamentIds)
   const searchCandidates: Suggestion[] = useMemo(() => {
     if (viewMode === 'bracket') {
       // A bracket is one draw, highlighted with a flat OR over the query, so
@@ -1058,18 +1067,24 @@ export default function Home() {
   const pastCutoffIso = new Date(
     new Date(getTodayIso() + 'T00:00:00Z').getTime() - 30 * 86400000,
   ).toISOString().slice(0, 10)
+  // With a player in the search box, every list narrows to their tournaments,
+  // and the older ones show without "Show older events…". The tournament
+  // that's open always stays.
+  const playedBySearched = (tn: TournamentInfo) =>
+    !playerTournamentIds || tn.id === selectedTournament || playerTournamentIds.has(tn.id.toUpperCase())
   const recentPastTournaments = tournaments.filter(
-    (tn) => tn.done && (!tn.startDateIso || tn.startDateIso >= pastCutoffIso),
+    (tn) => tn.done && (!tn.startDateIso || tn.startDateIso >= pastCutoffIso) && playedBySearched(tn),
   )
   const olderPastTournaments = tournaments.filter(
-    (tn) => tn.done && !recentPastTournaments.includes(tn),
+    (tn) => tn.done && !recentPastTournaments.includes(tn) && playedBySearched(tn),
   )
+  const olderShown = showOlderPast || !!playerTournamentIds
   // A deep-linked tournament can be older than the 30-day window, or absent
   // from the list entirely. Give it its own option so the dropdown shows what
   // is actually open instead of falling back to the placeholder.
   const selectedOutsideDropdown = !!selectedTournament
     && !tournaments.some((tn) => tn.id === selectedTournament
-      && (!tn.done || recentPastTournaments.includes(tn) || (showOlderPast && olderPastTournaments.includes(tn))))
+      && (!tn.done || recentPastTournaments.includes(tn) || (olderShown && olderPastTournaments.includes(tn))))
   const selectedOutsideLabel = (() => {
     const tn = tournaments.find((x) => x.id === selectedTournament)
     return tn ? tournamentLabel(tn, lang) : tournamentName || selectedTournament
@@ -1096,6 +1111,7 @@ export default function Home() {
   // selector. officialUrl is absent for BWF events not yet resolved in the
   // sidecar, so the link only renders when a URL is actually known.
   const selectedTournamentInfo = tournaments.find((tn) => tn.id === selectedTournament)
+  const hasMatchList = viewMode !== 'custom' && viewMode !== 'overview' && !!selectedTournament && selectedDay !== 'stats'
 
   return (
     <>
@@ -1126,6 +1142,11 @@ export default function Home() {
             <div className="flex items-center justify-between gap-2">
               <label className="text-[length:calc(14px*var(--text-scale))] font-semibold uppercase tracking-wide" style={{ color: 'var(--red)' }}>
                 {t('tournament')}
+                {playerTournamentIds && (
+                  <span className="ml-1.5 normal-case tracking-normal font-normal text-[length:calc(11px*var(--text-scale))] text-[var(--muted)]">
+                    · {t('filteredBySearch')}
+                  </span>
+                )}
               </label>
               {selectedTournamentInfo?.officialUrl && (
                 <a
@@ -1161,7 +1182,7 @@ export default function Home() {
               <option value="">
                 {loadingTournaments ? t('loading') : t('selectTournament')}
               </option>
-              {tournaments.filter((tn) => !tn.done).map((tn) => (
+              {tournaments.filter((tn) => !tn.done && playedBySearched(tn)).map((tn) => (
                 <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
               ))}
               {recentPastTournaments.length > 0 && (
@@ -1171,7 +1192,7 @@ export default function Home() {
                   ))}
                 </optgroup>
               )}
-              {showOlderPast && olderPastTournaments.length > 0 && (
+              {olderShown && olderPastTournaments.length > 0 && (
                 // One group per year and provider (BAT 2026, BWF 2026, BAT 2025…)
                 // so a long history stays scannable.
                 groupOlderEvents(olderPastTournaments).map((g) => (
@@ -1182,7 +1203,7 @@ export default function Home() {
                   </optgroup>
                 ))
               )}
-              {!showOlderPast && olderPastTournaments.length > 0 && (
+              {!olderShown && olderPastTournaments.length > 0 && (
                 <option value={SHOW_OLDER_VALUE}>{t('showOlderEvents')}</option>
               )}
               {selectedOutsideDropdown && (
@@ -1221,8 +1242,8 @@ export default function Home() {
             </div>
           )}
 
-          {/* Player search (hidden on the stats tab, which has no match list to filter) */}
-          {viewMode !== 'custom' && viewMode !== 'overview' && selectedTournament && selectedDay !== 'stats' && (
+          {/* Player search. Always shown: besides the match list it also narrows
+              the tournament dropdown to the searched players' tournaments. */}
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1.5">
               <label className={`${lang === 'th' ? 'text-[length:calc(12px*var(--text-scale))]' : 'text-[length:calc(10px*var(--text-scale))]'} font-semibold text-[var(--muted)] uppercase tracking-wide`}>
@@ -1251,6 +1272,9 @@ export default function Home() {
                 onChange={setPlayerQuery}
                 candidates={searchCandidates}
               />
+              {/* The checkboxes act on a match list, which the stats tab and the
+                  no-tournament state don't have. */}
+              {hasMatchList && (<>
               <label className="flex items-center gap-1 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1273,9 +1297,9 @@ export default function Home() {
                 />
                 {t('excludeCompleted')}
               </label>
+              </>)}
             </div>
           </div>
-          )}
 
           {/* Right-side controls: export (bracket only) + language toggle. Wraps
               on phones, where the bracket's Export button pushed the row

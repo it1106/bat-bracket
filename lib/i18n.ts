@@ -112,6 +112,7 @@ export type TKey =
   | 'onlineUsers'
   | 'onlineUsersTooltip'
   | 'showOlderEvents'
+  | 'filteredBySearch'
   | 'showPast'
   | 'hidePast'
   | 'selectDraw'
@@ -459,6 +460,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     onlineUsers: '{n} today',
     onlineUsersTooltip: 'Browsers that opened BATMatch today (since midnight, Bangkok time)',
     showOlderEvents: 'Show older events…',
+    filteredBySearch: 'filtered by search',
     showPast: 'Show past',
     hidePast: 'Hide past',
     selectDraw: '— Select draw —',
@@ -841,6 +843,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     onlineUsers: 'วันนี้ {n}',
     onlineUsersTooltip: 'จำนวนเบราว์เซอร์ที่เปิดดู BATMatch ในวันนี้ (นับตั้งแต่เที่ยงคืน เวลาไทย)',
     showOlderEvents: 'แสดงรายการก่อนหน้า…',
+    filteredBySearch: 'กรองตามคำค้นหา',
     showPast: 'แสดงรายการเก่า',
     hidePast: 'ซ่อนรายการเก่า',
     selectDraw: '— เลือกตารางแข่ง —',
