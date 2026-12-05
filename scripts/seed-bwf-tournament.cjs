@@ -102,6 +102,20 @@ function isoDateOnly(raw) {
 }
 
 // mirrors sidecarFieldsFromDetail() in url-resolver.ts
+// Mirrors decodeHtmlEntities in lib/providers/bwf/url-resolver.ts: BWF
+// HTML-escapes names ("U17 &amp; U15", tmtId 5878, 05-Dec-2026).
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+function decodeHtmlEntities(s) {
+  return s.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const cp = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m
+    }
+    const k = e.toLowerCase()
+    return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, k) ? NAMED_ENTITIES[k] : m
+  })
+}
+
 function fieldsFromDetail(results) {
   if (!results || typeof results !== 'object') return null
   // Keep the TS ternary exactly: a bare Number(null)/Number('') would be 0,
@@ -110,7 +124,7 @@ function fieldsFromDetail(results) {
     : typeof results.id === 'string' ? Number(results.id)
     : NaN
   const code = typeof results.code === 'string' ? results.code : ''
-  const name = typeof results.name === 'string' ? results.name : ''
+  const name = typeof results.name === 'string' ? decodeHtmlEntities(results.name) : ''
   const slug = typeof results.slug === 'string' ? results.slug : ''
   if (!Number.isFinite(id) || !code || !name || !slug) return null
   return {
@@ -165,7 +179,7 @@ function fail(msg) {
           tmtId: Number(meta.tmtId),
           tournamentCode: meta.tournamentCode.toUpperCase(),
           slug: meta.slug,
-          name: meta.name,
+          name: decodeHtmlEntities(meta.name),
           startDateIso: dates.startDateIso,
           endDateIso: dates.endDateIso,
         }

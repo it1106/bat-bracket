@@ -28,6 +28,23 @@ const RX = {
   token: /(?:&quot;|["'])?\btoken\b(?:&quot;|["'])?\s*:\s*(?:&quot;|["'])([^"'&]+)(?:&quot;|["'])/,
 }
 
+// BWF HTML-escapes tournament names: on 05-Dec-2026 tmtId 5878's <title> read
+// "U17 &amp; U15", and the escaped form went straight into the sidecar and onto
+// the site. Decode in one pass, so "&amp;lt;" becomes "&lt;", not "<".
+// Mirrored in scripts/seed-bwf-tournament.cjs.
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+
+export function decodeHtmlEntities(s: string): string {
+  return s.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const cp = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m
+    }
+    const k = e.toLowerCase()
+    return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, k) ? NAMED_ENTITIES[k] : m
+  })
+}
+
 export function extractTokenFromHtml(html: string): string | null {
   return RX.token.exec(html)?.[1] ?? null
 }
@@ -43,7 +60,7 @@ export function extractMetaFromPageHtml(html: string): BwfPageMeta | null {
     tmtId: Number(tmtId),
     tournamentCode: tournamentCode.toUpperCase(),
     slug,
-    name,
+    name: decodeHtmlEntities(name),
     token,
   }
 }
@@ -94,7 +111,7 @@ export function sidecarFieldsFromDetail(results: unknown): BwfSidecarFields | nu
   const r = results as Record<string, unknown>
   const id = typeof r.id === 'number' ? r.id : typeof r.id === 'string' ? Number(r.id) : NaN
   const code = typeof r.code === 'string' ? r.code : ''
-  const name = typeof r.name === 'string' ? r.name : ''
+  const name = typeof r.name === 'string' ? decodeHtmlEntities(r.name) : ''
   const slug = typeof r.slug === 'string' ? r.slug : ''
   if (!Number.isFinite(id) || !code || !name || !slug) return null
   return {

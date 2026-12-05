@@ -22,6 +22,13 @@ describe('extractMetaFromPageHtml', () => {
     })
   })
 
+  it('decodes HTML entities in the name from <title>', () => {
+    // Real case, 05-Dec-2026: tmtId 5878's <title> carried "U17 &amp; U15",
+    // which the site then displayed literally.
+    const h = html().replace(/<title>[^<]*<\/title>/, '<title>Results | WAG Badminton Asia U17 &amp; U15 Junior &#039;26&#x27; &quot;x&quot; &lt;y&gt;</title>')
+    expect(extractMetaFromPageHtml(h)!.name).toBe('WAG Badminton Asia U17 & U15 Junior \'26\' "x" <y>')
+  })
+
   it('returns null when key fields missing', () => {
     expect(extractMetaFromPageHtml('<html></html>')).toBeNull()
   })
@@ -130,6 +137,16 @@ describe('sidecarFieldsFromDetail', () => {
 
   it('returns null for a non-object / empty result', () => {
     expect(sidecarFieldsFromDetail(null)).toBeNull()
+  })
+
+  it('decodes HTML entities in the detail API name', () => {
+    const out = sidecarFieldsFromDetail({ id: 5878, code: 'abc', slug: 's', name: 'Asia U17 &amp; U15' })!
+    expect(out.name).toBe('Asia U17 & U15')
+  })
+
+  it('decodes once and leaves unknown entities alone', () => {
+    const out = sidecarFieldsFromDetail({ id: 1, code: 'abc', slug: 's', name: 'A &amp;lt; B &constructor; &bogus; &' })!
+    expect(out.name).toBe('A &lt; B &constructor; &bogus; &')
     expect(sidecarFieldsFromDetail({})).toBeNull()
   })
 })
