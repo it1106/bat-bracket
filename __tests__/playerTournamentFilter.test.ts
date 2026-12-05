@@ -56,15 +56,15 @@ describe('filterWithRosters', () => {
   ])
 
   it('adds running/upcoming tournaments whose roster has the player', () => {
-    expect(ids(filterWithRosters([['somchai']], idx, rosters))).toEqual(['T1', 'T2', 'UP1', 'UP3'])
+    expect(ids(filterWithRosters([['somchai']], idx, rosters))).toEqual(['T1', 'T2', 'UP1'])
   })
 
-  it('keeps open tournaments with no roster yet, since nobody can tell', () => {
-    expect(ids(filterWithRosters([['zed']], idx, rosters))).toEqual(['UP1', 'UP2', 'UP3'])
+  it('leaves out open tournaments with no roster yet', () => {
+    expect(ids(filterWithRosters([['zed']], idx, rosters))).toEqual(['UP1', 'UP2'])
   })
 
   it('finds a player who is only in an upcoming roster', () => {
-    expect(ids(filterWithRosters([['zed'], ['somchai']], idx, rosters))).toEqual(['UP1', 'UP3'])
+    expect(ids(filterWithRosters([['zed'], ['somchai']], idx, rosters))).toEqual(['UP1'])
   })
 
   it('stays null (no filter) when no term names a player', () => {

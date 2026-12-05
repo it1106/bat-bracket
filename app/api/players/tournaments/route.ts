@@ -13,8 +13,9 @@ import type { PlayerIndex } from '@/lib/types'
 // OR-terms, aliases already expanded in the browser). `open` lists the
 // running and upcoming tournaments in the dropdown. `ids` are the finished
 // tournaments those players played in (BAT and BWF player indexes) plus the
-// open ones whose entrants include them, and every open one whose entrants
-// aren't known yet; null when no term names a player, meaning "don't filter".
+// open ones whose known entrants include them (an open one with no entrant
+// data yet is left out); null when no term names a player, meaning "don't
+// filter".
 
 const MAX_GROUPS = 10
 const MAX_TERMS = 10

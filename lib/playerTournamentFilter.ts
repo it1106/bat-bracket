@@ -48,8 +48,8 @@ export function tournamentsForQuery(groups: readonly (readonly string[])[], inde
 /**
  * tournamentsForQuery over finished tournaments (`index`) plus running and
  * upcoming ones, given as id → roster names. An open tournament whose roster
- * is null (not published or not readable yet) is kept whenever a filter
- * applies: nobody can tell whether the player is in it.
+ * is null (not published or not readable yet) is left out while a filter
+ * applies; it comes back once its entrants are known.
  */
 export function filterWithRosters(
   groups: readonly (readonly string[])[],
@@ -57,12 +57,8 @@ export function filterWithRosters(
   rosters: ReadonlyMap<string, readonly string[] | null>,
 ): Set<string> | null {
   const extra: Array<{ names: readonly string[]; tournamentIds: readonly string[] }> = []
-  const unknown: string[] = []
   rosters.forEach((names, id) => {
-    if (names === null) { unknown.push(id); return }
-    for (const n of names) extra.push({ names: [n], tournamentIds: [id] })
+    for (const n of names ?? []) extra.push({ names: [n], tournamentIds: [id] })
   })
-  const result = tournamentsForQuery(groups, [...index, ...extra])
-  if (result) for (const id of unknown) result.add(id.toUpperCase())
-  return result
+  return tournamentsForQuery(groups, [...index, ...extra])
 }

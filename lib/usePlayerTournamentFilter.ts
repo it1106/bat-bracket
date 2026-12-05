@@ -8,8 +8,8 @@ const DEBOUNCE_MS = 300
 
 /** Upper-case ids of the tournaments to keep in the dropdown for the players
  *  named in the search box (via /api/players/tournaments): finished ones they
- *  played in, and running/upcoming ones (`openIds`) they're entered in or
- *  whose entrants aren't known yet. Null when the query names no player —
+ *  played in, and running/upcoming ones (`openIds`) they're entered in.
+ *  Null when the query names no player —
  *  then the dropdown is left unfiltered. Debounced; a failed lookup also
  *  means "no filter" rather than an empty list. */
 export function usePlayerTournamentFilter(query: string, openIds: readonly string[]): Set<string> | null {
