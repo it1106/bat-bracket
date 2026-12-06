@@ -146,6 +146,8 @@ export interface MatchEntry {
   // "HH:MM" of the next-round match this match's winner would play, set only
   // when that match is on the same day — "plays again today if they win".
   winnerNextTime?: string
+  // Round reached by winning this pending match, verified from its bracket slot.
+  winnerNextRound?: string
 }
 
 export interface H2HRecord {
@@ -198,6 +200,8 @@ export interface MatchDay {
 export interface MatchesData {
   days: MatchDay[]
   currentDate: string
+  /** An explicit notice from the source for the returned day, not an empty parse. */
+  scheduleUnpublished?: true
   groups: MatchScheduleGroup[]
 }
 

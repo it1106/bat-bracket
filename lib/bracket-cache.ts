@@ -32,7 +32,7 @@ interface BracketCacheState {
   >
   // Tournaments (lowercased guid) with brackets fetched since the last flush.
   // Per draw: a match's player key → the same-day time its winner plays next.
-  nextLookupCache: Map<string, { lookup: Map<string, string>; ts: number }>
+  nextLookupCache: Map<string, { lookup: Map<string, string>; rounds?: Map<string, string>; ts: number }>
   // Per draw: the matches the bracket has, and those it shows as decided.
   resultLookupCache: Map<string, { known: Set<string>; decided: Set<string>; ts: number }>
   // Per draw: finished matches that have already asked for a refresh.

@@ -147,6 +147,8 @@ export type TKey =
   | 'noUnfinishedMatchesOnDate'
   | 'noUnfinishedSearchMatchesOnDate'
   | 'nextScheduledMatch'
+  | 'conditionalWinnerRound'
+  | 'scheduleNotPublishedYet'
   | 'latestResult'
   | 'goToScheduleMatch'
   | 'checkingTournamentDates'
@@ -507,6 +509,8 @@ const dict: Record<Lang, Record<TKey, string>> = {
     noUnfinishedMatchesOnDate: 'No unfinished matches on {date}.',
     noUnfinishedSearchMatchesOnDate: 'No unfinished matches for this search on {date}.',
     nextScheduledMatch: 'Next scheduled match',
+    conditionalWinnerRound: 'If they win: {round}',
+    scheduleNotPublishedYet: 'Schedule not published yet.',
     latestResult: 'Latest result',
     goToScheduleMatch: 'Go to match',
     checkingTournamentDates: 'Checking other dates…',
@@ -902,6 +906,8 @@ const dict: Record<Lang, Record<TKey, string>> = {
     noUnfinishedMatchesOnDate: 'ไม่มีการแข่งขันที่ยังไม่จบในวันที่ {date}',
     noUnfinishedSearchMatchesOnDate: 'ไม่พบการแข่งขันที่ยังไม่จบและตรงกับการค้นหาในวันที่ {date}',
     nextScheduledMatch: 'แมตช์ถัดไปตามกำหนดการ',
+    conditionalWinnerRound: 'หากชนะ จะเข้ารอบ: {round}',
+    scheduleNotPublishedYet: 'ยังไม่ประกาศตารางการแข่งขัน',
     latestResult: 'ผลการแข่งขันล่าสุด',
     goToScheduleMatch: 'ไปที่แมตช์',
     checkingTournamentDates: 'กำลังตรวจสอบวันอื่น ๆ…',

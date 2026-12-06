@@ -206,6 +206,7 @@ export default function Home() {
   const [seedEvents, setSeedEvents] = useState<SeedEvent[]>([])
   const [matchDays, setMatchDays] = useState<MatchDay[]>([])
   const [selectedDay, setSelectedDay] = useState('')
+  const [scheduleUnpublished, setScheduleUnpublished] = useState(false)
   const [matchGroups, setMatchGroups] = useState<MatchScheduleGroup[]>([])
   const [playerClubMap, setPlayerClubMap] = useState<Record<string, string>>({})
   const [modalProfile, setModalProfile] = useState<PlayerProfile | null>(null)
@@ -392,8 +393,9 @@ export default function Home() {
         const stale = readStaleFlag(res)
         if (stale !== null) setStaleCache(stale)
         if (!isApiError(data)) {
-          const md = data as Pick<MatchesData, 'groups'>
+          const md = data as Pick<MatchesData, 'groups' | 'scheduleUnpublished'>
           setMatchGroups(md.groups)
+          setScheduleUnpublished(stale === false && md.scheduleUnpublished === true)
         }
       } catch { /* ignore — next completion will retry */ }
     }, 5000)
@@ -422,7 +424,9 @@ export default function Home() {
         if (!cancelled && stale !== null) setStaleCache(stale)
         const data = await safeJson(res)
         if (!cancelled && !isApiError(data)) {
-          setMatchGroups((data as Pick<MatchesData, 'groups'>).groups)
+          const md = data as Pick<MatchesData, 'groups' | 'scheduleUnpublished'>
+          setMatchGroups(md.groups)
+          setScheduleUnpublished(stale === false && md.scheduleUnpublished === true)
         }
       } catch { /* ignore — next tick retries */ }
     }
@@ -602,6 +606,7 @@ export default function Home() {
     setMatchDays([])
     setMatchGroups([])
     setSelectedDay('')
+    setScheduleUnpublished(false)
     setRegulations('')
     setOverviewNotes([])
     setSeedEvents([])
@@ -719,11 +724,13 @@ export default function Home() {
             .then(async (res) => {
               const stale = readStaleFlag(res)
               if (dayStillShown() && stale !== null) setStaleCache(stale)
-              return safeJson(res)
+              return { data: await safeJson(res), stale }
             })
-            .then((data) => {
+            .then(({ data, stale }) => {
               if (dayStillShown() && !isApiError(data)) {
-                setMatchGroups((data as Pick<MatchesData, 'groups'>).groups)
+                const md = data as Pick<MatchesData, 'groups' | 'scheduleUnpublished'>
+                setMatchGroups(md.groups)
+                setScheduleUnpublished(stale === false && md.scheduleUnpublished === true)
               }
             })
             .catch(() => {})
@@ -1037,6 +1044,7 @@ export default function Home() {
     const request = ++dayRequestRef.current
     if (date === 'stats') return
     setMatchGroups([])
+    setScheduleUnpublished(false)
     setLoadingMatches(true)
     try {
       const res = await fetch(`/api/matches?tournament=${encodeURIComponent(selectedTournament)}&date=${date}`)
@@ -1050,8 +1058,9 @@ export default function Home() {
       const disk = readDiskCacheFlag(res)
       if (disk !== null) setDiskCache(disk)
       if (!isApiError(data)) {
-        const md = data as Pick<MatchesData, 'groups'>
+        const md = data as Pick<MatchesData, 'groups' | 'scheduleUnpublished'>
         setMatchGroups(md.groups)
+        setScheduleUnpublished(stale === false && md.scheduleUnpublished === true)
         setMatchDays(prev => {
           const next = prev.map(d =>
             d.date === date ? { ...d, hasMatches: md.groups.length > 0 } : d
@@ -1680,6 +1689,7 @@ export default function Home() {
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
           playerSchedule={nextPlayerSchedule}
+          scheduleUnpublished={scheduleUnpublished}
           playerScheduleStatus={playerDays.key === playerDaysKey ? playerDays.status : 'loading'}
           onChooseTournament={() => {
             tournamentSelectRef.current?.focus()

@@ -805,10 +805,52 @@ export function parseBracketContext(html: string): {
   siblings: ReturnType<typeof parseBracketSiblings>
   feeders: ReturnType<typeof parseBracketFeeders>
   nextMatches: ReturnType<typeof parseBracketNextMatches>
+  winnerRounds: Array<{ players: string[]; round: string }>
   results: Array<{ players: string[]; decided: boolean }>
 } {
   const $ = cheerio.load(html, { xmlMode: false })
-  return { siblings: siblingsFrom($), feeders: feedersFrom($), nextMatches: nextMatchesFrom($), results: resultsFrom($) }
+  return {
+    siblings: siblingsFrom($), feeders: feedersFrom($), nextMatches: nextMatchesFrom($),
+    winnerRounds: winnerRoundsFrom($), results: resultsFrom($),
+  }
+}
+
+// A next round does not need a published time. Derive it only from the
+// exact feeding slot of a recognisable knockout, not from the round label
+// on its own (which could be group play or a playoff for a different place).
+function winnerRoundsFrom($: cheerio.CheerioAPI): Array<{ players: string[]; round: string }> {
+  const bracket = $('.bracket.js-bracket')
+  if (bracket.length !== 1) return []
+  const labels = bracket.find('.swiper-subheadings-container .js-subheading')
+  const slides = bracket.find('swiper-container > swiper-slide')
+  if (labels.length !== slides.length || slides.length < 2) return []
+  const matchesIn = (i: number) => slides.eq(i).find('.bracket-round__match-group-wrapper .match')
+  const last = labels.eq(labels.length - 1).text().trim()
+  if (!/^final$/i.test(last) || matchesIn(slides.length - 1).length !== 1) return []
+  const result: Array<{ players: string[]; round: string }> = []
+  const rowIds = (row: ReturnType<typeof matchesIn>) => row.find('a[href*="player="]')
+    .map((_, a) => ($(a).attr('href') ?? '').match(/player=(\d+)/)?.[1] ?? '').get().filter(Boolean)
+  for (let i = 0; i < slides.length - 1; i++) {
+    const next = matchesIn(i + 1)
+    const feeding = slides.eq(i).find('.bracket-round__match-group-wrapper')
+    const round = labels.eq(i + 1).text().trim()
+    if (!round || matchesIn(i).length !== 2 * next.length || feeding.length !== next.length
+      || feeding.toArray().some(group => $(group).find('.match').length !== 2)) return []
+    feeding.each((groupIndex, group) => {
+      const destination = next.eq(groupIndex)
+      const rows = destination.find('.match__row')
+      if (rows.length !== 2 || destination.find('.match__row.has-won').length) return
+      $(group).find('.match').each((side, match) => {
+        const teams = $(match).find('.match__row')
+        if (teams.length !== 2 || $(match).find('.match__row.has-won').length) return
+        const left = rowIds(teams.eq(0))
+        const right = rowIds(teams.eq(1))
+        if (!left.length || !right.length || rowIds(rows.eq(side)).length) return
+        result.push({ players: [...left, ...right].sort(), round })
+      })
+    })
+  }
+  return result
 }
 
 // Every match in the bracket that has players, and whether the bracket shows
@@ -1047,9 +1089,20 @@ export function parseMatchesFull(html: string): MatchesData {
   return { days, currentDate, groups: parseMatchGroups($) }
 }
 
-export function parseMatchesPartial(html: string): Pick<MatchesData, 'groups'> {
-  const $ = cheerio.load(html)
-  return { groups: parseMatchGroups($) }
+function matchDayPayload($: cheerio.CheerioAPI): Pick<MatchesData, 'groups' | 'scheduleUnpublished'> {
+  const groups = parseMatchGroups($)
+  if (groups.length) return { groups }
+  const confirmedUnpublished = $('[role="status"], [role="alert"], .alert, .notice, .message')
+    .toArray().some(el => {
+      if ($(el).closest('[hidden], [aria-hidden="true"], template, .d-none').length) return false
+      const text = $(el).text().trim().replace(/\s+/g, ' ').replace(/[.!]$/, '')
+      return /^(?:(?:the )?(?:match )?schedule (?:(?:has not|hasn't) (?:yet been|been) published(?: yet)?|(?:is )?not (?:yet published|published yet))|ยังไม่ประกาศ(?:ตาราง|เวลา)การแข่งขัน)$/i.test(text)
+    })
+  return confirmedUnpublished ? { groups, scheduleUnpublished: true } : { groups }
+}
+
+export function parseMatchesPartial(html: string): Pick<MatchesData, 'groups' | 'scheduleUnpublished'> {
+  return matchDayPayload(cheerio.load(html))
 }
 
 export function parseGlobalPlayerProfile(html: string): { club: string; yob: string; profileUrl: string } {

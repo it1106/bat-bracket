@@ -44,7 +44,7 @@ const TODAY_CALM_TTL_MS = 5 * 60_000
 // A `fresh=1` read of one day that is under way, by its memKey. Everyone else
 // who asks for that day fresh meanwhile waits for this one read instead of
 // starting their own; it resolves to null if the read fails.
-type DayData = Pick<MatchesData, 'groups'>
+type DayData = Pick<MatchesData, 'groups' | 'scheduleUnpublished'>
 const freshInFlight = new Map<string, Promise<DayData | null>>()
 function hasLiveMatches(data: Pick<MatchesData, 'groups'>): boolean {
   return data.groups.some((g) => g.matches.some((m) => m.nowPlaying))
@@ -120,6 +120,7 @@ async function enrichBracketContext(
   const siblingByDraw = new Map<string, Map<string, string>>()
   const feederByDraw = new Map<string, Map<string, MatchPlayer[][][]>>()
   const nextByDraw = new Map<string, Map<string, string>>()
+  const nextRoundByDraw = new Map<string, Map<string, string>>()
   const resultsByDraw = new Map<string, { known: Set<string>; decided: Set<string> }>()
 
   // A finished tournament's brackets live on disk until someone opens it;
@@ -148,13 +149,15 @@ async function enrichBracketContext(
         let feeder = feederLookupCache.get(key)
         let next = nextLookupCache.get(key)
         let results = resultLookupCache.get(key)
-        if (sibling?.ts !== bracketTs || feeder?.ts !== bracketTs || next?.ts !== bracketTs || results?.ts !== bracketTs) {
+        if (sibling?.ts !== bracketTs || feeder?.ts !== bracketTs || next?.ts !== bracketTs || !next.rounds || results?.ts !== bracketTs) {
           const context = parseBracketContext(html)
           sibling = { lookup: new Map<string, string>(), ts: bracketTs }
           for (const p of context.siblings) sibling.lookup.set(p.players.join(','), p.siblingPlayers.join(','))
           feeder = { lookup: new Map<string, MatchPlayer[][][]>(), ts: bracketTs }
           for (const e of context.feeders) feeder.lookup.set(e.players.join(','), e.childMatches)
-          next = { lookup: new Map<string, string>(), ts: bracketTs }
+          const rounds = new Map<string, string>()
+          for (const e of context.winnerRounds ?? []) rounds.set(e.players.join(','), e.round)
+          next = { lookup: new Map<string, string>(), rounds, ts: bracketTs }
           for (const e of context.nextMatches) {
             if (e.sameDay) next.lookup.set(e.players.join(','), e.nextTime)
           }
@@ -173,6 +176,7 @@ async function enrichBracketContext(
         if (sibling.lookup.size > 0) siblingByDraw.set(drawNum, sibling.lookup)
         if (feeder.lookup.size > 0) feederByDraw.set(drawNum, feeder.lookup)
         if (next.lookup.size > 0) nextByDraw.set(drawNum, next.lookup)
+        if (next.rounds?.size) nextRoundByDraw.set(drawNum, next.rounds)
       } catch {
         // ignore — this draw just won't have sibling/feeder info
       }
@@ -207,6 +211,8 @@ async function enrichBracketContext(
       // Only a match still to be decided has a "next if they win".
       const nextTime = m.winner === null ? nextByDraw.get(m.drawNum)?.get(key) : undefined
       if (nextTime) m.winnerNextTime = nextTime
+      const nextRound = m.winner === null && !m.walkover && !m.retired ? nextRoundByDraw.get(m.drawNum)?.get(key) : undefined
+      if (nextRound) m.winnerNextRound = nextRound
 
       const feederLookup = feederByDraw.get(m.drawNum)
       if (feederLookup) {
@@ -335,7 +341,7 @@ export async function GET(request: Request) {
         freshInFlight.set(memKey, pending)
       }
 
-      let data: Pick<import('@/lib/types').MatchesData, 'groups'>
+      let data: DayData
       try {
         if (ref.provider !== 'bat') {
           data = await fetchDayMatchGroups(tournamentId, dateIso)

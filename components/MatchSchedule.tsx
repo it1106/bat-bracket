@@ -46,6 +46,7 @@ interface Props {
    *  tab's name. Defaults to the search text. */
   teamLabel?: string
   playerSchedule?: PlayerSchedule
+  scheduleUnpublished?: boolean
   playerScheduleStatus?: 'loading' | 'ready' | 'partial'
   onChooseTournament?: () => void
   onShowFinished?: () => void
@@ -223,7 +224,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -824,6 +825,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // available upcoming match remains useful while further dates load.
   const featured = playerSchedule?.next ?? (playerScheduleStatus === 'ready' ? playerSchedule?.latest : undefined)
   const showLatest = !!featured && !playerSchedule?.next
+  const conditionalRound = playerSchedule?.next?.match.winnerNextRound
   const hasQuery = playerQuery.trim() !== ''
   const matchEmptyCopy = selectedDay && days.length > 0 && (hasQuery || excludeCompleted)
     ? t(hasQuery ? (excludeCompleted ? 'noUnfinishedSearchMatchesOnDate' : 'noSearchMatchesOnDate') : 'noUnfinishedMatchesOnDate')
@@ -849,6 +851,11 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
                 className="mt-1 min-h-[44px] rounded-md border border-[var(--border)] px-3 font-semibold hover:bg-[var(--border)]">
                 {t('goToScheduleMatch')}
               </button>
+              {conditionalRound && (
+                <p className="mt-2 border-t border-[var(--border)] pt-2 text-xs">
+                  {t('conditionalWinnerRound').replace('{round}', longRound(conditionalRound))}
+                </p>
+              )}
             </>
           )}
           <p role="status" className="text-xs">
@@ -907,7 +914,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
             <button type="button" className="min-h-[44px] underline text-[var(--fg)]" onClick={onChooseTournament}>
               {t('chooseTournamentToSeeMatches')}
             </button>
-          ) : matchEmptyCopy}
+          ) : scheduleUnpublished ? t('scheduleNotPublishedYet') : matchEmptyCopy}
         </div>
       )}
 
