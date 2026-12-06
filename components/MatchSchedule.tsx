@@ -640,7 +640,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           )
         })()}
         <span className="ms-round">{longRound(m.round)}</span>
-        {renderResultStatus(m)}
+        {(!m.walkover || m.winner === null) && renderResultStatus(m)}
         {courtBadge && <span className="ms-court-badge">{courtBadge}</span>}
         {venue && <span className="ms-court ms-d" title={venue}>{venue}</span>}
         {!courtBadge && courtLabel && <span className={`ms-court${sortMode === 'matchNum' ? ' ms-court--accent' : ' ms-d'}`}>{courtLabel}</span>}
@@ -755,6 +755,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               ? renderTbdOpp(m.tbdOpponents)
               : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span></div>)}
           </div>
+          {m.walkover && m.winner === 1 && renderResultStatus(m)}
           {winnerCheck(1)}
           {boardSets1.map((v, i) => {
             const opponentScore = boardSets2[i]
@@ -773,6 +774,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               ? renderTbdOpp(m.tbdOpponents)
               : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span></div>)}
           </div>
+          {m.walkover && m.winner === 2 && renderResultStatus(m)}
           {winnerCheck(2)}
           {boardSets2.map((v, i) => {
             const opponentScore = boardSets1[i]

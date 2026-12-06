@@ -67,7 +67,11 @@ it('renders a walkover with two player rows and one status badge, but no score c
   expect(card.querySelectorAll('.ms-board-row')).toHaveLength(2)
   expect(card.querySelectorAll('.ms-board-set')).toHaveLength(0)
   expect(card.querySelector('.ms-board-row.winner .ms-winner-check')).toHaveTextContent('✓')
-  expect(screen.getByText('Walkover')).toHaveClass('ms-result-status')
+  const badge = screen.getByText('Walkover')
+  expect(badge).toHaveClass('ms-result-status')
+  expect(badge.closest('.ms-board-row')).toHaveClass('winner')
+  expect(badge.nextElementSibling).toHaveTextContent('✓')
+  expect(card.querySelector('.ms-meta .ms-result-status')).toBeNull()
 })
 
 it('places one retirement badge outside the player rows and keeps the recorded partial score', () => {
@@ -79,4 +83,12 @@ it('places one retirement badge outside the player rows and keeps the recorded p
   expect(rows.map(row => Array.from(row.querySelectorAll('.ms-board-set')).map(cell => cell.textContent)))
     .toEqual([['15', '2'], ['7', '5']])
   expect(container.querySelector('.ms-board .wo-pill')).toBeNull()
+})
+
+it('keeps the walkover status in the match details if no winner is reported', () => {
+  const { container } = render(<LanguageProvider><MatchSchedule {...base}
+    groups={groups({ ...match, walkover: true, winner: null })} />
+  </LanguageProvider>)
+  expect(screen.getByText('Walkover').closest('.ms-meta')).not.toBeNull()
+  expect(container.querySelector('.ms-board .ms-winner-check')).toBeNull()
 })
