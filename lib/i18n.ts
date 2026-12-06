@@ -179,6 +179,12 @@ export type TKey =
   | 'tbdOr'
   | 'clearSearch'
   | 'searchSuggestions'
+  | 'searchPlayerGroup'
+  | 'searchEventGroup'
+  | 'removeSelectedPlayer'
+  | 'matchDayToday'
+  | 'matchDayTomorrow'
+  | 'matchDayHasPlayer'
   | 'eventType'
   | 'highlight'
   | 'excludeCompleted'
@@ -541,6 +547,12 @@ const dict: Record<Lang, Record<TKey, string>> = {
     tbdOr: 'or',
     clearSearch: 'Clear search',
     searchSuggestions: 'Matching players and events',
+    searchPlayerGroup: 'Players',
+    searchEventGroup: 'Events',
+    removeSelectedPlayer: 'Clear selected player',
+    matchDayToday: 'Today',
+    matchDayTomorrow: 'Tomorrow',
+    matchDayHasPlayer: 'Selected player has matches',
     eventType: 'Event',
     highlight: 'Highlight',
     excludeCompleted: 'Hide finished',
@@ -938,6 +950,12 @@ const dict: Record<Lang, Record<TKey, string>> = {
     tbdOr: 'หรือ',
     clearSearch: 'ล้างคำค้น',
     searchSuggestions: 'นักกีฬาและประเภทที่ตรงกับคำค้น',
+    searchPlayerGroup: 'นักกีฬา',
+    searchEventGroup: 'ประเภทการแข่งขัน',
+    removeSelectedPlayer: 'ล้างนักกีฬาที่เลือก',
+    matchDayToday: 'วันนี้',
+    matchDayTomorrow: 'พรุ่งนี้',
+    matchDayHasPlayer: 'นักกีฬาที่เลือกมีแมตช์',
     eventType: 'ประเภท',
     highlight: 'ไฮไลท์',
     excludeCompleted: 'ซ่อนคู่ที่จบแล้ว',

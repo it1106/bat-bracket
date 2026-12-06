@@ -125,3 +125,22 @@ describe('PlayerSearchBox', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 })
+
+it('groups player and event suggestions without changing keyboard order within a group', () => {
+  render(<Harness />)
+  type('s')
+  expect(screen.getByRole('group', { name: 'Players' })).toHaveTextContent('Somchai Suksawat')
+  expect(screen.getByRole('group', { name: 'Events' })).toHaveTextContent('BS U15')
+  fireEvent.keyDown(box(), { key: 'ArrowDown' })
+  expect(screen.getByRole('option', { name: 'Somchai Suksawat' })).toHaveAttribute('aria-selected', 'true')
+})
+
+it('uses a removable, still editable chip for a selected player', () => {
+  const onChange = jest.fn()
+  render(<LanguageProvider><PlayerSearchBox value="Somchai Suksawat" onChange={onChange}
+    candidates={CANDIDATES} playerSelected /></LanguageProvider>)
+  expect(box()).toHaveValue('Somchai Suksawat')
+  expect(box()).toHaveClass('rounded-full')
+  fireEvent.click(screen.getByRole('button', { name: 'Clear selected player' }))
+  expect(onChange).toHaveBeenCalledWith('')
+})

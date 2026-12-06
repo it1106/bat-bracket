@@ -23,6 +23,7 @@ import TournamentStatsPanel from '@/components/TournamentStatsPanel'
 import { fetchBwfAges } from '@/lib/bwfAgesClient'
 import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from '@/lib/playerSchedule'
 import { upcomingCourt } from '@/lib/upcoming-match'
+import { getTodayIso } from '@/lib/today'
 
 interface Props {
   groups: MatchScheduleGroup[]
@@ -821,6 +822,9 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       date.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
   }
   const dateLabel = localizedDayLabel(activeMatchDay, selectedDay)
+  const todayIso = getTodayIso()
+  const tomorrowIso = new Date(Date.parse(todayIso + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10)
+  const hasNearDay = days.some(d => d.dateIso === todayIso || d.dateIso === tomorrowIso)
   // Avoid calling a result the latest until all dates have answered. An
   // available upcoming match remains useful while further dates load.
   const featured = playerSchedule?.next ?? (playerScheduleStatus === 'ready' ? playerSchedule?.latest : undefined)
@@ -867,7 +871,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       )}
 
       {(days.length > 0 || selectedDay === 'stats') && (
-        <div className="match-schedule__day-tabs">
+        <div className={"match-schedule__day-tabs" + (hasNearDay ? " match-schedule__day-tabs--relative" : "")}>
           <button
             key="__stats__"
             onClick={() => { setScheduleJump(null); onDayChange('stats') }}
@@ -881,19 +885,33 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           >
             📊
           </button>
-          {days.map((d) => (
-            <button
-              key={d.date}
-              onClick={() => { setScheduleJump(null); onDayChange(d.date) }}
-              className={[
-                'match-schedule__day-tab',
-                d.date === selectedDay ? 'active' : '',
-                d.hasMatches === false ? 'empty' : '',
-              ].filter(Boolean).join(' ')}
-            >
-              {d.label}
-            </button>
-          ))}
+          {days.map((d) => {
+            const today = d.dateIso === todayIso
+            const relative = today ? t('matchDayToday') : d.dateIso === tomorrowIso ? t('matchDayTomorrow') : ''
+            const hasPlayer = playerSchedule?.matchDates?.includes(d.date)
+            const accessibleDate = relative || hasPlayer
+              ? [relative, d.label, hasPlayer && t('matchDayHasPlayer')].filter(Boolean).join(', ')
+              : undefined
+            return (
+              <button
+                key={d.date}
+                onClick={() => { setScheduleJump(null); onDayChange(d.date) }}
+                aria-pressed={d.date === selectedDay}
+                aria-current={today ? 'date' : undefined}
+                aria-label={accessibleDate}
+                title={hasPlayer ? t('matchDayHasPlayer') : undefined}
+                className={[
+                  'match-schedule__day-tab',
+                  d.date === selectedDay ? 'active' : '',
+                  d.hasMatches === false && !hasPlayer ? 'empty' : '',
+                ].filter(Boolean).join(' ')}
+              >
+                {relative && <span aria-hidden="true" className="ms-date-relative">{relative}</span>}
+                {d.label}
+                {hasPlayer && <span aria-hidden="true" className="ms-date-player-dot" />}
+              </button>
+            )
+          })}
         </div>
       )}
 

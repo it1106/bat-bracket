@@ -1536,6 +1536,7 @@ html[lang="th"] .pm-section-title {
 }
 
 .match-schedule__day-tab {
+  position: relative;
   padding: 5px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1561,6 +1562,44 @@ html[lang="th"] .pm-section-title {
 
 .match-schedule__day-tab.empty {
   opacity: 0.45;
+}
+
+
+/* Today's labels sit on the border so they don't widen the date buttons.
+   Extra row gap keeps them readable if the row wraps on a narrow screen. */
+.match-schedule__day-tabs--relative {
+  padding-top: 8px;
+  row-gap: 12px;
+}
+
+.ms-date-relative {
+  position: absolute;
+  inset-block-start: -8px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ms-date-player-dot {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand-fg);
+}
+
+.match-schedule__day-tab.active .ms-date-player-dot {
+  background: currentColor;
 }
 
 

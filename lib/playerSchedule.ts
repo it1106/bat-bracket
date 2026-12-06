@@ -2,7 +2,7 @@ import type { MatchDay, MatchEntry, MatchScheduleGroup } from './types'
 
 export type DaySchedules = Record<string, MatchScheduleGroup[]>
 export type PlayerScheduleMatch = { day: MatchDay; match: MatchEntry; time: string; opponent: string }
-export type PlayerSchedule = { next?: PlayerScheduleMatch; latest?: PlayerScheduleMatch }
+export type PlayerSchedule = { next?: PlayerScheduleMatch; latest?: PlayerScheduleMatch; matchDates?: string[] }
 
 export const playerNameKey = (name: string) =>
   name.replace(/\s*\[\d+(?:\s*\/\s*\d+)?\]\s*$/, '').trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase()
@@ -27,6 +27,7 @@ export function findPlayerSchedule(
   if (!name) return {}
   const next: PlayerScheduleMatch[] = []
   const latest: PlayerScheduleMatch[] = []
+  const matchDates = new Set<string>()
   for (const day of days) {
     const iso = day.dateIso
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue
@@ -35,6 +36,7 @@ export function findPlayerSchedule(
         const owns = (side: MatchEntry['team1']) => side.some(p => playerNameKey(p.name) === name)
         const opponent = owns(match.team1) ? match.team2 : owns(match.team2) ? match.team1 : null
         if (!opponent) continue
+        matchDates.add(day.date)
         const time = clock(match.scheduledTime) || (group.type === 'time' ? clock(group.time) : '')
           || clock(match.sequenceLabel)
         const item = { day, match, time, opponent: opponent.map(p => p.name).join(' / ') }
@@ -50,5 +52,5 @@ export function findPlayerSchedule(
   next.sort((a, b) => dayOrder(a, b) || (a.time || '99:99').localeCompare(b.time || '99:99'))
   latest.sort((a, b) => dayOrder(b, a) ||
     (b.match.resultAt ?? 0) - (a.match.resultAt ?? 0) || b.time.localeCompare(a.time))
-  return { next: next[0], latest: latest[0] }
+  return { next: next[0], latest: latest[0], ...(matchDates.size ? { matchDates: Array.from(matchDates) } : {}) }
 }

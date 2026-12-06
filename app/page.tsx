@@ -1330,6 +1330,7 @@ export default function Home() {
                 value={playerQuery}
                 onChange={setPlayerQuery}
                 candidates={selectedTournament ? searchCandidates : indexNameSuggestions}
+                playerSelected={viewMode === 'matches' && !!exactPlayer}
               />
               {/* The checkboxes act on a match list, which the stats tab and the
                   no-tournament state don't have. */}

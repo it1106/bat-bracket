@@ -1,5 +1,5 @@
 'use client'
-import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLanguage } from '@/lib/LanguageContext'
 import {
   buildSuggestions,
@@ -14,21 +14,28 @@ interface Props {
   /** Players and event types present in what the current view has loaded, so
    *  every suggestion the reader picks is one that actually has matches. */
   candidates: readonly Suggestion[]
+  playerSelected?: boolean
 }
 
 /** The search box with a partial-match list under it. Completion applies to
  *  the segment being typed, so an existing "BS U15 & " prefix survives. */
 const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearchBox(
-  { value, onChange, candidates },
+  { value, onChange, candidates, playerSelected = false },
   ref,
 ) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
 
   const term = currentTerm(value).text
-  const hits = useMemo(() => buildSuggestions(candidates, term), [candidates, term])
+  const { players, events, hits } = useMemo(() => {
+    const suggestions = buildSuggestions(candidates, term)
+    const players = suggestions.filter(hit => hit.kind === 'player')
+    const events = suggestions.filter(hit => hit.kind === 'event')
+    return { players, events, hits: [...players, ...events] }
+  }, [candidates, term])
   const visible = open && hits.length > 0
 
   // A fresh term starts with nothing highlighted, so a plain Enter keeps
@@ -66,64 +73,78 @@ const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearc
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setActive((i) => (i <= 0 ? hits.length - 1 : i - 1))
-    } else if (e.key === 'Enter' && active >= 0) {
+    } else if (e.key === 'Enter' && active >= 0 && hits[active]) {
       e.preventDefault()
       accept(hits[active])
     }
   }
 
+  const renderGroup = (items: Suggestion[], label: string, start: number) => items.length > 0 && (
+    <li role="group" aria-label={label}>
+      <div aria-hidden="true" className="px-2.5 pb-0.5 pt-1 text-xs font-semibold text-[var(--muted)]">{label}</div>
+      <ul role="presentation">
+        {items.map((hit, offset) => {
+          const i = start + offset
+          return (
+            <li
+              key={hit.value}
+              id={listId + '-option-' + i}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => { e.preventDefault(); accept(hit) }}
+              onClick={() => accept(hit)}
+              onMouseEnter={() => setActive(i)}
+              className={'flex min-h-11 cursor-pointer items-center px-2.5 text-xs text-[var(--fg)] sm:min-h-0 sm:py-1.5 ' +
+                (i === active ? 'bg-[var(--border)]' : '')}
+            >
+              <span className="break-words">{hit.value}</span>
+              {hit.kind === 'event' && <span className="sr-only"> ({t('eventType')})</span>}
+            </li>
+          )
+        })}
+      </ul>
+    </li>
+  )
+
   return (
     <div ref={wrapRef} className="relative min-w-[150px] shrink-0">
+      {playerSelected && (
+        <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[var(--brand-fg)]">✓</span>
+      )}
       <input
         ref={ref}
         type="text"
         placeholder={t('searchPlaceholder')}
         value={value}
         onChange={(e) => { onChange(e.target.value); setOpen(true) }}
+        onClick={() => setOpen(true)}
         onKeyDown={onKeyDown}
         role="combobox"
         aria-expanded={visible}
-        aria-controls="player-search-suggestions"
+        aria-controls={visible ? listId : undefined}
         aria-autocomplete="list"
-        aria-activedescendant={active >= 0 ? `player-search-suggestion-${active}` : undefined}
-        className="w-full border border-[var(--border)] rounded-md pl-2.5 pr-7 py-1.5 text-xs bg-[var(--surface)] text-[var(--fg)] focus:outline-none focus:border-[var(--brand)]"
+        aria-activedescendant={visible && hits[active] ? listId + '-option-' + active : undefined}
+        className={'w-full border pr-8 py-1.5 text-base text-[var(--fg)] sm:text-xs focus:outline-none focus:border-[var(--brand)] ' +
+          (playerSelected ? 'rounded-full border-[var(--brand)] bg-[var(--bg)] pl-7 font-semibold' :
+            'rounded-md border-[var(--border)] bg-[var(--surface)] pl-2.5')}
       />
       {value && (
         <button
           type="button"
           onClick={() => { onChange(''); setOpen(false) }}
-          aria-label={t('clearSearch')}
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--border)] text-[length:calc(11px*var(--text-scale))] leading-none"
+          aria-label={t(playerSelected ? 'removeSelectedPlayer' : 'clearSearch')}
+          className="absolute right-0 top-0 h-full w-8 flex items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--border)] text-[length:calc(11px*var(--text-scale))] leading-none"
         >✕</button>
       )}
       {visible && (
         <ul
-          id="player-search-suggestions"
+          id={listId}
           role="listbox"
           aria-label={t('searchSuggestions')}
           className="absolute left-0 top-full mt-1 z-[60] w-[min(320px,calc(100vw-24px))] max-h-[min(320px,60vh)] overflow-y-auto py-1 rounded-md border border-[var(--border)] bg-[var(--surface)] shadow-lg"
         >
-          {hits.map((hit, i) => (
-            <li
-              key={`${hit.kind}:${hit.value}`}
-              id={`player-search-suggestion-${i}`}
-              role="option"
-              aria-selected={i === active}
-              // The input keeps focus: mousedown would blur it before the click.
-              onMouseDown={(e) => { e.preventDefault(); accept(hit) }}
-              onMouseEnter={() => setActive(i)}
-              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs cursor-pointer text-[var(--fg)] ${
-                i === active ? 'bg-[var(--border)]' : ''
-              }`}
-            >
-              <span className="truncate">{hit.value}</span>
-              {hit.kind === 'event' && (
-                <span className="shrink-0 text-[length:calc(9px*var(--text-scale))] uppercase tracking-wide text-[var(--muted)]">
-                  {t('eventType')}
-                </span>
-              )}
-            </li>
-          ))}
+          {renderGroup(players, t('searchPlayerGroup'), 0)}
+          {renderGroup(events, t('searchEventGroup'), players.length)}
         </ul>
       )}
     </div>
