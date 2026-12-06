@@ -58,9 +58,9 @@ it('adds the compact shortcut only with a confirmed upcoming match and follows i
   expect(screen.queryByRole('complementary', { name: 'Selected player shortcut' })).toBeNull()
 })
 
-it('renders a walkover with two player rows and one status badge, but no score cells', () => {
+it.each([1, 2] as const)('puts the walkover badge opposite winner %s, with no score cells', winner => {
   const { container } = render(<LanguageProvider><MatchSchedule {...base}
-    groups={groups({ ...match, walkover: true })} />
+    groups={groups({ ...match, walkover: true, winner })} />
   </LanguageProvider>)
   const card = container.querySelector('.ms-match')!
   expect(card).toHaveClass('ms-match--score-columns')
@@ -69,20 +69,23 @@ it('renders a walkover with two player rows and one status badge, but no score c
   expect(card.querySelector('.ms-board-row.winner .ms-winner-check')).toHaveTextContent('✓')
   const badge = screen.getByText('Walkover')
   expect(badge).toHaveClass('ms-result-status')
-  expect(badge.closest('.ms-board-row')).toHaveClass('winner')
-  expect(badge.nextElementSibling).toHaveTextContent('✓')
+  const rows = card.querySelectorAll('.ms-board-row')
+  expect(badge.closest('.ms-board-row')).toBe(rows[2 - winner])
+  expect(rows[winner - 1]).toHaveClass('winner')
+  expect(rows[winner - 1].querySelector('.ms-result-status')).toBeNull()
   expect(card.querySelector('.ms-meta .ms-result-status')).toBeNull()
 })
 
-it('places one retirement badge outside the player rows and keeps the recorded partial score', () => {
+it('places the retirement badge on the losing row and keeps the recorded partial score', () => {
   const { container } = render(<LanguageProvider><MatchSchedule {...base}
     groups={groups({ ...match, retired: true, scores: [{ t1: 15, t2: 7 }, { t1: 2, t2: 5 }] })} />
   </LanguageProvider>)
-  expect(screen.getByText('Retired').closest('.ms-meta')).not.toBeNull()
   const rows = Array.from(container.querySelectorAll('.ms-board-row'))
+  expect(screen.getByText('Retired').closest('.ms-board-row')).toBe(rows[0])
+  expect(rows[1]).toHaveClass('winner')
+  expect(rows[1].querySelector('.ms-result-status')).toBeNull()
   expect(rows.map(row => Array.from(row.querySelectorAll('.ms-board-set')).map(cell => cell.textContent)))
     .toEqual([['15', '2'], ['7', '5']])
-  expect(container.querySelector('.ms-board .wo-pill')).toBeNull()
 })
 
 it('keeps the walkover status in the match details if no winner is reported', () => {
