@@ -79,7 +79,7 @@ describe('MatchSchedule — live overlay', () => {
       entry({ court: 'Now playing' }),
       new Map([['3', live()]]),
     )
-    expect(container.querySelector('.ms-court')?.textContent).toBe('Court 3')
+    expect(container.querySelector('.ms-court-badge')?.textContent).toBe('Court 3')
   })
 })
 

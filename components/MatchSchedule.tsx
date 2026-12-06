@@ -22,7 +22,8 @@ import JumpToNextButton from '@/components/JumpToNextButton'
 import TournamentStatsPanel from '@/components/TournamentStatsPanel'
 import { fetchBwfAges } from '@/lib/bwfAgesClient'
 import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from '@/lib/playerSchedule'
-import { upcomingCourt } from '@/lib/upcoming-match'
+import { courtIsTba, upcomingCourt } from '@/lib/upcoming-match'
+import { splitAssignedCourt } from '@/lib/courtDisplay'
 import { getTodayIso } from '@/lib/today'
 
 interface Props {
@@ -48,6 +49,7 @@ interface Props {
   teamLabel?: string
   playerSchedule?: PlayerSchedule
   scheduleUnpublished?: boolean
+  showCourtsideBar?: boolean
   playerScheduleStatus?: 'loading' | 'ready' | 'partial'
   onChooseTournament?: () => void
   onShowFinished?: () => void
@@ -225,7 +227,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -565,7 +567,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     </div>
   )
 
-  const renderMatch = (m: MatchEntry, gi: number, mi: number, showCourt: boolean) => {
+  const renderMatch = (m: MatchEntry, gi: number, mi: number, group: MatchScheduleGroup) => {
     const matchKey = `${gi}-${mi}`
     const isTarget = matchKey === targetKey
     const position = playingOrder.get(matchKey) ?? null
@@ -575,10 +577,11 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     const { liveText } = scoreStr(m, scoreTr, live)
     const medal = (team: 1 | 2) => {
       if (m.winner !== team || !finalMedal) return null
-      return <span className="ms-medal" aria-label="winner">🥇</span>
+      return <span className="ms-medal" aria-hidden="true">🥇</span>
     }
-    const winnerDot = (team: 1 | 2) =>
-      m.winner === team ? <span className="ms-board-dot" aria-label="winner" /> : null
+    const winnerCheck = (team: 1 | 2) => m.winner === team && (
+      <span className="ms-winner-check" role="img" aria-label={t('winner')} title={t('winner')}>✓</span>
+    )
     const { completedSets: liveCompleted, currentT1, currentT2 } = liveProgress(live)
     const boardSets1 = live?.setScores?.length
       ? liveCompleted.map((s) => s.t1)
@@ -586,20 +589,29 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     const boardSets2 = live?.setScores?.length
       ? liveCompleted.map((s) => s.t2)
       : m.scores.map((s) => s.t2)
+    const hasCurrentScores = currentT1 != null || currentT2 != null
+    const useScoreColumns = !m.walkover && (boardSets1.length > 0 || hasCurrentScores)
     const activeKey = lockedKey ?? hoveredKey
     const isActive = matchKey === activeKey
     const isNextOpp = activeKey !== null && nextOppMap.get(activeKey) === matchKey
     const matchCls = [
       'ms-match',
+      useScoreColumns ? 'ms-match--score-columns' : '',
       isActive ? 'ms-match--active' : '',
       isNextOpp ? 'ms-match--next-opp' : '',
     ].filter(Boolean).join(' ')
     // Prefer the scrape's friendly label ("Court - 5") over SignalR's bare
     // "5", but the scrape sometimes ships the literal "Now playing" stub
     // instead of a court — fall back to live.courtName in that case.
-    const courtLabel = showCourt
-      ? ((m.court && !/^now\s*playing$/i.test(m.court) ? m.court : '') || live?.courtName || '')
-      : ''
+    const assignedLabel = upcomingCourt(m)
+    const groupCourt = group.type === 'court' ? group.court : ''
+    const liveCourt = splitAssignedCourt(live?.courtName, true)
+    const matchCourt = splitAssignedCourt(assignedLabel, true)
+    const court = matchCourt ?? (!courtIsTba(m.sequenceLabel) ? splitAssignedCourt(groupCourt, true) : null) ?? liveCourt
+    // Keep the venue available even when SignalR supplies only a court ID.
+    const venue = court?.venue || (court && !matchCourt ? assignedLabel : '')
+    const courtLabel = group.type === 'time' ? (assignedLabel || live?.courtName || '') : ''
+    const courtBadge = court && t('courtBadge').replace('{id}', court.number)
     const durationLabel = m.winner !== null && m.duration ? m.duration : ''
     // When the scoreline was published, Bangkok time to line up with BAT's
     // own schedule times. Only results the server saw arrive carry one.
@@ -644,7 +656,9 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           )
         })()}
         <span className="ms-round">{longRound(m.round)}</span>
-        {courtLabel && <span className={`ms-court${sortMode === 'matchNum' ? ' ms-court--accent' : ' ms-d'}`}>{courtLabel}</span>}
+        {courtBadge && <span className="ms-court-badge">{courtBadge}</span>}
+        {venue && <span className="ms-court ms-d" title={venue}>{venue}</span>}
+        {!courtBadge && courtLabel && <span className={`ms-court${sortMode === 'matchNum' ? ' ms-court--accent' : ' ms-d'}`}>{courtLabel}</span>}
         {resultLabel && <span className="ms-duration ms-d" title={resultTitle}>{resultLabel}</span>}
         {sortMode === 'matchNum'
           ? (() => {
@@ -712,7 +726,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         {m.team1.length === 0 && m.team2.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
           ? renderTbdOpp(m.tbdOpponents)
           : m.team1.map((p, i) => (
-              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span>{i === 0 && m.winner === 1 && <span className="ms-team-dot" aria-label="winner" />}</div>
+              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span>{i === 0 && m.winner === 1 && winnerCheck(1)}</div>
             ))}
       </div>
       <div className="ms-score ms-d">
@@ -747,7 +761,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         {m.team2.length === 0 && m.team1.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
           ? renderTbdOpp(m.tbdOpponents)
           : m.team2.map((p, i) => (
-              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span>{i === 0 && m.winner === 2 && <span className="ms-team-dot" aria-label="winner" />}</div>
+              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span>{i === 0 && m.winner === 2 && winnerCheck(2)}</div>
             ))}
       </div>
 
@@ -756,9 +770,9 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           <div className="ms-board-players">
             {m.team1.length === 0 && m.team2.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
               ? renderTbdOpp(m.tbdOpponents)
-              : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span></div>)}
+              : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span></div>)}
           </div>
-          {winnerDot(1)}
+          {winnerCheck(1)}
           {m.walkover
             ? (m.winner === 2 ? <span className="wo-pill">{t('walkover')}</span> : null)
             : (
@@ -768,7 +782,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
                   const lost = m.winner !== null && opp != null && v < opp
                   return <span key={i} className={`ms-board-set${lost ? ' ms-board-set--lost' : ''}`}>{v}</span>
                 })}
-                {currentT1 != null && <span key={currentT1} className="ms-board-set live">{currentT1}</span>}
+                {hasCurrentScores && <span key={currentT1 ?? 'pending'} className={'ms-board-set' + (currentT1 != null ? ' live' : '')}>{currentT1 ?? '–'}</span>}
                 {m.retired && <span className={`wo-pill${m.winner === 2 ? '' : ' wo-pill--ghost'}`} aria-hidden={!(m.winner === 2)}>{t('retired')}</span>}
               </>
             )
@@ -778,9 +792,9 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           <div className="ms-board-players">
             {m.team2.length === 0 && m.team1.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
               ? renderTbdOpp(m.tbdOpponents)
-              : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span></div>)}
+              : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span></div>)}
           </div>
-          {winnerDot(2)}
+          {winnerCheck(2)}
           {m.walkover
             ? (m.winner === 1 ? <span className="wo-pill">{t('walkover')}</span> : null)
             : (
@@ -790,7 +804,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
                   const lost = m.winner !== null && opp != null && v < opp
                   return <span key={i} className={`ms-board-set${lost ? ' ms-board-set--lost' : ''}`}>{v}</span>
                 })}
-                {currentT2 != null && <span key={currentT2} className="ms-board-set live">{currentT2}</span>}
+                {hasCurrentScores && <span key={currentT2 ?? 'pending'} className={'ms-board-set' + (currentT2 != null ? ' live' : '')}>{currentT2 ?? '–'}</span>}
                 {m.retired && <span className={`wo-pill${m.winner === 1 ? '' : ' wo-pill--ghost'}`} aria-hidden={!(m.winner === 1)}>{t('retired')}</span>}
               </>
             )
@@ -802,7 +816,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         // In "by match #" mode the court moves into the meta row (red, before
         // the estimated time), so drop it from the mobile footer to avoid
         // showing it twice.
-        const footerCourt = sortMode === 'matchNum' ? '' : courtLabel
+        const footerCourt = courtBadge ? venue : sortMode === 'matchNum' ? '' : courtLabel
         if (!footerCourt && !resultLabel) return null
         return (
           <div className="ms-footer ms-m">
@@ -829,7 +843,11 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // available upcoming match remains useful while further dates load.
   const featured = playerSchedule?.next ?? (playerScheduleStatus === 'ready' ? playerSchedule?.latest : undefined)
   const showLatest = !!featured && !playerSchedule?.next
-  const conditionalRound = playerSchedule?.next?.match.winnerNextRound
+  const confirmedNext = playerSchedule?.next
+  const conditionalRound = confirmedNext?.match.winnerNextRound
+  const courtsideBar = showCourtsideBar && selectedDay !== 'stats' && confirmedNext
+  const featuredCourt = upcomingCourt(featured?.match ?? {})
+  const featuredAssignment = splitAssignedCourt(featuredCourt, true)
   const hasQuery = playerQuery.trim() !== ''
   const matchEmptyCopy = selectedDay && days.length > 0 && (hasQuery || excludeCompleted)
     ? t(hasQuery ? (excludeCompleted ? 'noUnfinishedSearchMatchesOnDate' : 'noSearchMatchesOnDate') : 'noUnfinishedMatchesOnDate')
@@ -837,7 +855,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     : t(hasQuery ? 'searchNotFound' : 'noMatchesScheduled')
 
   return (
-    <div className="match-schedule" ref={containerRef}>
+    <div className={"match-schedule" + (courtsideBar ? " match-schedule--courtside" : "")} ref={containerRef}>
       {selectedDay !== 'stats' && playerSchedule && (
         <section className="mb-3 rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--fg)]"
           aria-label={t(showLatest ? 'latestResult' : 'nextScheduledMatch')}>
@@ -846,7 +864,13 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
             <>
               <p className="font-semibold">{t(showLatest ? 'latestResult' : 'nextScheduledMatch')}</p>
               <p>{localizedDayLabel(featured.day, featured.day.label)} · {featured.time || t('timeToBeConfirmed')}</p>
-              <p className="break-words">{[featured.match.eventName || featured.match.draw, longRound(featured.match.round), upcomingCourt(featured.match)].filter(Boolean).join(' · ')}</p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="break-words">{[featured.match.eventName || featured.match.draw, longRound(featured.match.round)].filter(Boolean).join(' · ')}</p>
+                {featuredAssignment && <span className="ms-court-badge">{t('courtBadge').replace('{id}', featuredAssignment.number)}</span>}
+              </div>
+              {(featuredAssignment ? featuredAssignment.venue : featuredCourt) && (
+                <p className="break-words text-xs text-[var(--muted)]">{featuredAssignment ? featuredAssignment.venue : featuredCourt}</p>
+              )}
               <p className="break-words">{featured.opponent ? 'vs. ' + featured.opponent : t('opponentToBeConfirmed')}</p>
               {showLatest && featured.match.scores.length > 0 && (
                 <p>{featured.match.scores.map(({ t1, t2 }) => t1 + '–' + t2).join(', ')}</p>
@@ -1012,7 +1036,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
                 <div className="ms-list">
                   {filtered.map((m) => {
                     const absMi = group.matches.indexOf(m)
-                    return renderMatch(m, gi, absMi, group.type === 'time')
+                    return renderMatch(m, gi, absMi, group)
                   })}
                 </div>
               )}
@@ -1070,6 +1094,14 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         visible={showJumpToNext && targetKey !== null && !isTargetInView}
         onClick={scrollToTarget}
       />
+      {courtsideBar && (
+        <aside className="ms-courtside-bar" aria-label={t('selectedPlayerShortcut')}>
+          <span className="ms-courtside-name" title={playerQuery}>{playerQuery}</span>
+          <button type="button" onClick={() => jumpToScheduledMatch(courtsideBar, false)}>
+            {t('courtsideNextMatch')}
+          </button>
+        </aside>
+      )}
     </div>
   )
 }

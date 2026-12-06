@@ -2061,6 +2061,84 @@ html.dark .ms-match--next-opp {
   border-left: 3px solid #d97706;
 }
 
+
+.ms-court-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ms-meta .ms-court {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-winner-check {
+  display: inline-block;
+  margin-inline: 5px;
+  color: var(--win-fg);
+  font-weight: 800;
+  flex: 0 0 auto;
+}
+
+.ms-courtside-bar { display: none; }
+
+@media (min-width: 901px) {
+  .ms-match--score-columns {
+    grid-template-columns: 150px minmax(0, 1fr);
+    grid-template-areas: "meta board";
+    align-items: start;
+  }
+
+  .ms-match--score-columns > .ms-d { display: none; }
+
+  .ms-match--score-columns > .ms-board {
+    display: block;
+    grid-area: board;
+    padding-inline-start: 8px;
+  }
+
+  .ms-match--score-columns .ms-board-row {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+  }
+
+  .ms-match--score-columns .ms-board-row + .ms-board-row {
+    border-top: 1px solid var(--row-sep);
+    margin-top: 3px;
+    padding-top: 3px;
+  }
+
+  .ms-match--score-columns .ms-board-players {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ms-match--score-columns .ms-board-row.winner .ms-board-players {
+    color: var(--win-fg);
+    font-weight: 700;
+  }
+
+  .ms-match--score-columns .ms-board-set {
+    width: calc(33px * var(--text-scale));
+    flex-shrink: 0;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    border-inline-start: 1px solid var(--row-sep);
+  }
+}
+
 /* Mobile: card layout (≤ 900px) */
 @media (max-width: 900px) {
   .match-schedule {
@@ -2113,8 +2191,52 @@ html.dark .ms-match--next-opp {
   /* show mobile scoreboard */
   .ms-m { display: block; }
 
+  .match-schedule--courtside .ms-jump-next { display: none; }
+
+  .ms-courtside-bar {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 50px;
+    padding: max(3px, env(safe-area-inset-top, 0px)) 10px 3px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: 0 2px 5px #0002;
+  }
+
+  .ms-courtside-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+    font-size: calc(14px * var(--text-scale));
+    font-weight: 600;
+  }
+
+  .ms-courtside-bar button {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: var(--info-bg);
+    color: var(--info-fg);
+    font-size: calc(13px * var(--text-scale));
+    font-weight: 700;
+  }
+
+  .ms-courtside-bar button:focus-visible {
+    outline: 2px solid var(--brand-fg);
+    outline-offset: 2px;
+  }
+
   .ms-meta {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 0 0 8px 0;
@@ -2173,7 +2295,8 @@ html.dark .ms-match--next-opp {
   .ms-board-set {
     display: inline-block;
     width: calc(26px * var(--text-scale));
-    text-align: right;
+    text-align: center;
+    border-inline-start: 1px solid var(--row-sep);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     font-size: calc(14px * var(--text-scale));
@@ -2188,6 +2311,8 @@ html.dark .ms-match--next-opp {
     font-weight: 700;
     color: var(--win-fg);
   }
+
+  .ms-footer .ms-court { white-space: normal; overflow-wrap: anywhere; }
 
   .ms-footer {
     display: flex;

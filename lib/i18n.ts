@@ -221,6 +221,9 @@ export type TKey =
   | 'statsYearSuffix'
   | 'liveMatches'
   | 'jumpToNext'
+  | 'courtBadge'
+  | 'courtsideNextMatch'
+  | 'selectedPlayerShortcut'
   | 'scrollToTop'
   | 'playingOrderNext'
   | 'playingOrderAway'
@@ -589,6 +592,9 @@ const dict: Record<Lang, Record<TKey, string>> = {
     statsYearSuffix: 'YTD',
     liveMatches: 'Live Matches',
     jumpToNext: 'Next match ↓',
+    courtBadge: 'Court {id}',
+    courtsideNextMatch: 'Next match',
+    selectedPlayerShortcut: 'Selected player shortcut',
     scrollToTop: 'Top ↑',
     playingOrderNext: 'Up next',
     playingOrderAway: '{n} away',
@@ -992,6 +998,9 @@ const dict: Record<Lang, Record<TKey, string>> = {
     statsYearSuffix: 'ปีนี้',
     liveMatches: 'แมตช์สด',
     jumpToNext: 'แมตช์ถัดไป ↓',
+    courtBadge: 'สนาม {id}',
+    courtsideNextMatch: 'แมตช์ถัดไป',
+    selectedPlayerShortcut: 'ทางลัดของนักกีฬาที่เลือก',
     scrollToTop: 'ขึ้นบน ↑',
     playingOrderNext: 'ถัดไป',
     playingOrderAway: 'อีก {n} คู่',

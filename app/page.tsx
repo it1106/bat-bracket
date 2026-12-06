@@ -1690,6 +1690,7 @@ export default function Home() {
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
           playerSchedule={nextPlayerSchedule}
+          showCourtsideBar={!headerVisible && !!exactPlayer}
           scheduleUnpublished={scheduleUnpublished}
           playerScheduleStatus={playerDays.key === playerDaysKey ? playerDays.status : 'loading'}
           onChooseTournament={() => {

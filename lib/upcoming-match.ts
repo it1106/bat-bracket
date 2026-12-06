@@ -24,7 +24,7 @@ type Scheduled = { court?: string; sequenceLabel?: string }
 // wording about the court hides it: "Followed by", "Not before 2:00 PM" and
 // "Starting at 10:00 AM" are real assignments, and a "Time TBA" line keeps
 // its court. Same rule as the bracket's courtIsTba.
-function courtIsTba(label: string | undefined): boolean {
+export function courtIsTba(label: string | undefined): boolean {
   if (!label) return false
   return /court/i.test(label) && /\bTBA\b/i.test(label)
 }
