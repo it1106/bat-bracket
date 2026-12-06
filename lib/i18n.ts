@@ -165,6 +165,7 @@ export type TKey =
   | 'resultPublishedAt'
   | 'onCourtSince'
   | 'retired'
+  | 'matchResultRetired'
   | 'live'
   | 'nowPlaying'
   | 'noPlayerMatches'
@@ -536,6 +537,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     resultPublishedAt: 'Score published at',
     onCourtSince: 'On court since',
     retired: 'Ret.',
+    matchResultRetired: 'Retired',
     live: 'LIVE',
     nowPlaying: 'Now Playing',
     noPlayerMatches: 'No match data available yet.',
@@ -942,6 +944,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     resultPublishedAt: 'ผลการแข่งขันประกาศเมื่อ',
     onCourtSince: 'ลงสนามเมื่อ',
     retired: 'รีไทร์',
+    matchResultRetired: 'รีไทร์',
     live: 'สด',
     nowPlaying: 'กำลังแข่ง',
     noPlayerMatches: 'ยังไม่มีข้อมูลการแข่งขัน',

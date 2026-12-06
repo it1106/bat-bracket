@@ -72,25 +72,6 @@ function liveProgress(live: CourtLive | null): {
   return { completedSets, currentT1, currentT2 }
 }
 
-function scoreStr(
-  entry: MatchEntry,
-  tr: { walkover: string; vsMatch: string; retired: string },
-  live: CourtLive | null,
-): { done: string; liveText: string | null } {
-  if (entry.walkover) return { done: tr.walkover, liveText: null }
-  const { completedSets, currentT1, currentT2 } = liveProgress(live)
-  const baseSets = live?.setScores?.length
-    ? completedSets.map((s) => `${s.t1}-${s.t2}`)
-    : entry.scores.map((s) => `${s.t1}-${s.t2}`)
-  const done = baseSets.length === 0 && !live
-    ? tr.vsMatch
-    : entry.retired
-      ? `${baseSets.join(', ')} ${tr.retired}`
-      : baseSets.join(', ')
-  const liveText = currentT1 != null && currentT2 != null ? `${currentT1}-${currentT2}` : null
-  return { done, liveText }
-}
-
 // A single AND-group is satisfied by one side iff the draw name matches the
 // group OR a player on that side matches it. Shared by the search filter
 // (both sides combined) and the win/loss breakdown (one side at a time) so the
@@ -423,7 +404,6 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     () => computePlayingOrder({ groups: venueGroups, liveByCourt: liveByCourt ?? null }),
     [venueGroups, liveByCourt],
   )
-  const scoreTr = { walkover: t('walkover'), vsMatch: t('vsMatch'), retired: t('retired') }
   const seenMatchIds = useRef<Set<string>>(new Set())
   const nextOppMap = useMemo(() => buildNextOppMap(displayGroups), [displayGroups])
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -567,6 +547,11 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     </div>
   )
 
+  const renderResultStatus = (match: MatchEntry) => {
+    const status = match.walkover ? 'walkover' : match.retired ? 'matchResultRetired' : null
+    return status ? <span className="wo-pill ms-result-status">{t(status)}</span> : null
+  }
+
   const renderMatch = (m: MatchEntry, gi: number, mi: number, group: MatchScheduleGroup) => {
     const matchKey = `${gi}-${mi}`
     const isTarget = matchKey === targetKey
@@ -574,7 +559,6 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     const finalMedal = isFinalRound(m.round)
     const live = liveByCourt ? matchLiveCourt(m, liveByCourt) : null
     const isLive = live !== null
-    const { liveText } = scoreStr(m, scoreTr, live)
     const medal = (team: 1 | 2) => {
       if (m.winner !== team || !finalMedal) return null
       return <span className="ms-medal" aria-hidden="true">🥇</span>
@@ -583,14 +567,14 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       <span className="ms-winner-check" role="img" aria-label={t('winner')} title={t('winner')}>✓</span>
     )
     const { completedSets: liveCompleted, currentT1, currentT2 } = liveProgress(live)
-    const boardSets1 = live?.setScores?.length
-      ? liveCompleted.map((s) => s.t1)
-      : m.scores.map((s) => s.t1)
-    const boardSets2 = live?.setScores?.length
-      ? liveCompleted.map((s) => s.t2)
-      : m.scores.map((s) => s.t2)
-    const hasCurrentScores = currentT1 != null || currentT2 != null
-    const useScoreColumns = !m.walkover && (boardSets1.length > 0 || hasCurrentScores)
+    // A walkover is a result, not a played score. Retirement keeps whatever
+    // scores were reported, including a partially played game.
+    const sets = m.walkover ? [] : live?.setScores?.length ? liveCompleted : m.scores
+    const boardSets1 = sets.map(s => s.t1)
+    const boardSets2 = sets.map(s => s.t2)
+    const hasCurrentScores = !m.walkover && (currentT1 != null || currentT2 != null)
+    const liveText = hasCurrentScores && currentT1 != null && currentT2 != null ? currentT1 + '-' + currentT2 : null
+    const useScoreColumns = m.walkover || m.retired || sets.length > 0 || hasCurrentScores
     const activeKey = lockedKey ?? hoveredKey
     const isActive = matchKey === activeKey
     const isNextOpp = activeKey !== null && nextOppMap.get(activeKey) === matchKey
@@ -656,6 +640,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           )
         })()}
         <span className="ms-round">{longRound(m.round)}</span>
+        {renderResultStatus(m)}
         {courtBadge && <span className="ms-court-badge">{courtBadge}</span>}
         {venue && <span className="ms-court ms-d" title={venue}>{venue}</span>}
         {!courtBadge && courtLabel && <span className={`ms-court${sortMode === 'matchNum' ? ' ms-court--accent' : ' ms-d'}`}>{courtLabel}</span>}
@@ -731,8 +716,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       </div>
       <div className="ms-score ms-d">
         {(() => {
-          if (m.walkover) return <span className="wo-pill">{t('walkover')}</span>
-          const sets = live?.setScores?.length ? liveCompleted : m.scores
+          if (m.walkover || m.retired) return null
           if (sets.length === 0 && !liveText) return <span>{t('vsMatch')}</span>
           return (
             <>
@@ -748,7 +732,6 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
                   </span>
                 )
               })}
-              {m.retired && sets.length > 0 && <>{' '}<span className="wo-pill">{t('retired')}</span></>}
               {liveText && sets.length > 0 && <span>, </span>}
               {/* key={liveText} forces a fresh DOM node on every value change so
                   the CSS animation replays from scratch. */}
@@ -773,20 +756,16 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span></div>)}
           </div>
           {winnerCheck(1)}
-          {m.walkover
-            ? (m.winner === 2 ? <span className="wo-pill">{t('walkover')}</span> : null)
-            : (
-              <>
-                {boardSets1.map((v, i) => {
-                  const opp = boardSets2[i]
-                  const lost = m.winner !== null && opp != null && v < opp
-                  return <span key={i} className={`ms-board-set${lost ? ' ms-board-set--lost' : ''}`}>{v}</span>
-                })}
-                {hasCurrentScores && <span key={currentT1 ?? 'pending'} className={'ms-board-set' + (currentT1 != null ? ' live' : '')}>{currentT1 ?? '–'}</span>}
-                {m.retired && <span className={`wo-pill${m.winner === 2 ? '' : ' wo-pill--ghost'}`} aria-hidden={!(m.winner === 2)}>{t('retired')}</span>}
-              </>
-            )
-          }
+          {boardSets1.map((v, i) => {
+            const opponentScore = boardSets2[i]
+            const lost = m.winner !== null && opponentScore != null && v < opponentScore
+            return <span key={i} className={'ms-board-set' + (lost ? ' ms-board-set--lost' : '')}>{v}</span>
+          })}
+          {hasCurrentScores && (
+            <span key={currentT1 ?? 'pending'} className={'ms-board-set' + (currentT1 != null ? ' live' : '')}>
+              {currentT1 ?? '–'}
+            </span>
+          )}
         </div>
         <div className={`ms-board-row${m.winner === 2 ? ' winner' : ''}`}>
           <div className="ms-board-players">
@@ -795,20 +774,16 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span></div>)}
           </div>
           {winnerCheck(2)}
-          {m.walkover
-            ? (m.winner === 1 ? <span className="wo-pill">{t('walkover')}</span> : null)
-            : (
-              <>
-                {boardSets2.map((v, i) => {
-                  const opp = boardSets1[i]
-                  const lost = m.winner !== null && opp != null && v < opp
-                  return <span key={i} className={`ms-board-set${lost ? ' ms-board-set--lost' : ''}`}>{v}</span>
-                })}
-                {hasCurrentScores && <span key={currentT2 ?? 'pending'} className={'ms-board-set' + (currentT2 != null ? ' live' : '')}>{currentT2 ?? '–'}</span>}
-                {m.retired && <span className={`wo-pill${m.winner === 1 ? '' : ' wo-pill--ghost'}`} aria-hidden={!(m.winner === 1)}>{t('retired')}</span>}
-              </>
-            )
-          }
+          {boardSets2.map((v, i) => {
+            const opponentScore = boardSets1[i]
+            const lost = m.winner !== null && opponentScore != null && v < opponentScore
+            return <span key={i} className={'ms-board-set' + (lost ? ' ms-board-set--lost' : '')}>{v}</span>
+          })}
+          {hasCurrentScores && (
+            <span key={currentT2 ?? 'pending'} className={'ms-board-set' + (currentT2 != null ? ' live' : '')}>
+              {currentT2 ?? '–'}
+            </span>
+          )}
         </div>
       </div>
 
@@ -867,12 +842,13 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className="break-words">{[featured.match.eventName || featured.match.draw, longRound(featured.match.round)].filter(Boolean).join(' · ')}</p>
                 {featuredAssignment && <span className="ms-court-badge">{t('courtBadge').replace('{id}', featuredAssignment.number)}</span>}
+                {showLatest && renderResultStatus(featured.match)}
               </div>
               {(featuredAssignment ? featuredAssignment.venue : featuredCourt) && (
                 <p className="break-words text-xs text-[var(--muted)]">{featuredAssignment ? featuredAssignment.venue : featuredCourt}</p>
               )}
               <p className="break-words">{featured.opponent ? 'vs. ' + featured.opponent : t('opponentToBeConfirmed')}</p>
-              {showLatest && featured.match.scores.length > 0 && (
+              {showLatest && !featured.match.walkover && featured.match.scores.length > 0 && (
                 <p>{featured.match.scores.map(({ t1, t2 }) => t1 + '–' + t2).join(', ')}</p>
               )}
               <button type="button" onClick={() => jumpToScheduledMatch(featured, showLatest)}

@@ -57,3 +57,26 @@ it('adds the compact shortcut only with a confirmed upcoming match and follows i
     playerScheduleStatus="ready" showCourtsideBar /></LanguageProvider>)
   expect(screen.queryByRole('complementary', { name: 'Selected player shortcut' })).toBeNull()
 })
+
+it('renders a walkover with two player rows and one status badge, but no score cells', () => {
+  const { container } = render(<LanguageProvider><MatchSchedule {...base}
+    groups={groups({ ...match, walkover: true })} />
+  </LanguageProvider>)
+  const card = container.querySelector('.ms-match')!
+  expect(card).toHaveClass('ms-match--score-columns')
+  expect(card.querySelectorAll('.ms-board-row')).toHaveLength(2)
+  expect(card.querySelectorAll('.ms-board-set')).toHaveLength(0)
+  expect(card.querySelector('.ms-board-row.winner .ms-winner-check')).toHaveTextContent('✓')
+  expect(screen.getByText('Walkover')).toHaveClass('ms-result-status')
+})
+
+it('places one retirement badge outside the player rows and keeps the recorded partial score', () => {
+  const { container } = render(<LanguageProvider><MatchSchedule {...base}
+    groups={groups({ ...match, retired: true, scores: [{ t1: 15, t2: 7 }, { t1: 2, t2: 5 }] })} />
+  </LanguageProvider>)
+  expect(screen.getByText('Retired').closest('.ms-meta')).not.toBeNull()
+  const rows = Array.from(container.querySelectorAll('.ms-board-row'))
+  expect(rows.map(row => Array.from(row.querySelectorAll('.ms-board-set')).map(cell => cell.textContent)))
+    .toEqual([['15', '2'], ['7', '5']])
+  expect(container.querySelector('.ms-board .wo-pill')).toBeNull()
+})
