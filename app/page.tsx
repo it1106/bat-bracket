@@ -5,6 +5,8 @@ import BracketCanvas from '@/components/BracketCanvas'
 import EventBundleView from '@/components/EventBundleView'
 import MatchSchedule, { matchesQuery } from '@/components/MatchSchedule'
 import PlayerSearchBox from '@/components/PlayerSearchBox'
+import { findPlayerSchedule, playerNameKey, type DaySchedules } from '@/lib/playerSchedule'
+import { readPlayerScheduleDay } from '@/lib/playerScheduleDays'
 import PlayerModal from '@/components/PlayerModal'
 import { exportBracketAsJpg } from '@/components/ExportButton'
 import H2HModal from '@/components/H2HModal'
@@ -129,24 +131,17 @@ function prefetchFutureDayHasMatches(
     for (const d of future) {
       if (!stillWanted()) return
       try {
-        const res = await fetch(
-          `/api/matches?tournament=${encodeURIComponent(tournamentId)}&date=${d.date}`,
-        )
+        const { groups, response } = await readPlayerScheduleDay(tournamentId, d.date)
         if (!stillWanted()) return
-        const stale = readStaleFlag(res)
+        const stale = readStaleFlag(response)
         if (stale !== null) onStaleFlag(stale)
-        const data = await safeJson(res)
-        if (!stillWanted()) return
-        if (!isApiError(data)) {
-          const dayData = data as Pick<MatchesData, 'groups'>
-          setDays((prev) => {
-            const next = prev.map((x) =>
-              x.date === d.date ? { ...x, hasMatches: dayData.groups.length > 0 } : x,
-            )
-            onSnapshot(next)
-            return next
-          })
-        }
+        setDays((prev) => {
+          const next = prev.map((x) =>
+            x.date === d.date ? { ...x, hasMatches: groups.length > 0 } : x,
+          )
+          onSnapshot(next)
+          return next
+        })
       } catch {}
     }
   }
@@ -274,11 +269,59 @@ export default function Home() {
   const liveMatchCount = liveGroups.reduce((n, g) => n + g.matches.length, 0)
   const hasLiveData = liveMatchCount > 0
 
-  // What the search box can complete: the players and event types the view
-  // the reader is looking at would actually filter on, so a picked suggestion
-  // always leaves matches on screen. Each view therefore draws on its own
-  // source — the schedule, the live subset, or the bracket — rather than
-  // everything the page happens to have loaded.
+  const [playerDays, setPlayerDays] = useState<{
+    key: string; schedules: DaySchedules; status: 'loading' | 'ready' | 'partial'
+  }>({ key: '', schedules: {}, status: 'loading' })
+  const shouldLoadPlayerDays = viewMode === 'matches' && playerQuery.trim().length >= 2
+  // Match-day availability updates independently; only a changed list of
+  // dates should restart the lookup. Read upcoming days before older days.
+  const todayIsoForSearch = getTodayIso()
+  const scanDateKey = [...matchDays].sort((a, b) => {
+    const aPast = a.dateIso < todayIsoForSearch, bPast = b.dateIso < todayIsoForSearch
+    return Number(aPast) - Number(bPast) || (aPast ? b.dateIso.localeCompare(a.dateIso) : a.dateIso.localeCompare(b.dateIso))
+  }).map(d => d.date).join(',')
+  const playerDaysKey = [selectedTournament, scanDateKey].join(':')
+  useEffect(() => {
+    if (!selectedTournament || !scanDateKey || !shouldLoadPlayerDays) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const schedules: DaySchedules = {}
+      let partial = false
+      setPlayerDays({ key: playerDaysKey, schedules: {}, status: 'loading' })
+      // Small sequential scan, shared with the existing date prefetch. Start
+      // only when somebody searches; do not fan out on the landing page.
+      for (const date of scanDateKey.split(',')) {
+        if (cancelled) return
+        try {
+          const { groups, response } = await readPlayerScheduleDay(selectedTournament, date)
+          schedules[date] = groups
+          if (response.headers.get('X-Stale-Cache') === '1') partial = true
+        } catch { partial = true }
+        if (!cancelled) setPlayerDays({ key: playerDaysKey, schedules: { ...schedules }, status: 'loading' })
+      }
+      if (!cancelled) setPlayerDays({ key: playerDaysKey, schedules, status: partial ? 'partial' : 'ready' })
+    }, 250)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [selectedTournament, scanDateKey, playerDaysKey, shouldLoadPlayerDays])
+
+  const otherSchedules = playerDays.key === playerDaysKey ? playerDays.schedules : undefined
+  const allDayGroups = useMemo(() => ({
+    ...otherSchedules,
+    ...(selectedDay && selectedDay !== 'stats' && !loadingMatches ? { [selectedDay]: matchGroups } : {}),
+  }), [otherSchedules, selectedDay, loadingMatches, matchGroups])
+  const tournamentPlayerCandidates = useMemo(
+    () => candidatesFromMatches(...Object.values(allDayGroups).flatMap(groups => groups.map(g => g.matches)))
+      .filter(hit => hit.kind === 'player'),
+    [allDayGroups],
+  )
+  const exactPlayer = tournamentPlayerCandidates.find(hit => playerNameKey(hit.value) === playerNameKey(playerQuery))
+  const nextPlayerSchedule = useMemo(() => exactPlayer
+    ? findPlayerSchedule(matchDays, allDayGroups, exactPlayer.value, getTodayIso(),
+      (match, day) => day.date === selectedDay && matchLiveCourt(match, liveByCourt) !== null)
+    : undefined, [exactPlayer, matchDays, allDayGroups, selectedDay, liveByCourt])
+
+  // The schedule can suggest players from other dates; compound filters,
+  // live results, and brackets still use candidates in their own view.
   const bracketCandidates = useMemo(() => candidatesFromBracketHtml(bracketHtml), [bracketHtml])
   // Already-typed AND groups ("BS U15 & " in "BS U15 & som") narrow the view
   // first, so the list never offers a name that the rest of the query excludes.
@@ -302,17 +345,18 @@ export default function Home() {
         ? candidatesFromMatches(...eventBundle.groups.map((g) => g.matches))
         : bracketCandidates
     }
+    const crossDate = viewMode === 'matches' && !searchPrefix
     const all = (viewMode === 'live' ? liveGroups : matchGroups).flatMap((g) => g.matches)
     const shown = all.filter(
       (m) =>
         (!searchPrefix || matchesQuery(m, searchPrefix, playerClubMap)) &&
         (!excludeCompleted || m.winner === null),
     )
-    return candidatesFromMatches(shown)
+    return crossDate ? [...candidatesFromMatches(shown), ...tournamentPlayerCandidates] : candidatesFromMatches(shown)
     // liveGroups is derived from matchGroups + liveByCourt on every render,
     // so depend on those rather than on the new array it returns.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, matchGroups, liveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted])
+  }, [viewMode, matchGroups, liveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted, tournamentPlayerCandidates])
 
   useEffect(() => {
     if (viewMode === 'live' && !hasLiveData) setViewMode('matches')
@@ -992,6 +1036,7 @@ export default function Home() {
     // is to the stats tab and makes no request of its own.
     const request = ++dayRequestRef.current
     if (date === 'stats') return
+    setMatchGroups([])
     setLoadingMatches(true)
     try {
       const res = await fetch(`/api/matches?tournament=${encodeURIComponent(selectedTournament)}&date=${date}`)
@@ -1634,6 +1679,13 @@ export default function Home() {
           liveByCourt={liveByCourt}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
+          playerSchedule={nextPlayerSchedule}
+          playerScheduleStatus={playerDays.key === playerDaysKey ? playerDays.status : 'loading'}
+          onChooseTournament={() => {
+            tournamentSelectRef.current?.focus()
+            try { tournamentSelectRef.current?.showPicker?.() } catch { /* focus is the fallback */ }
+          }}
+          onShowFinished={() => setExcludeCompleted(false)}
         />
       )}
 

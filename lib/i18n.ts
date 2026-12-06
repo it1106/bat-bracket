@@ -142,6 +142,18 @@ export type TKey =
   | 'selectDrawPrompt'
   | 'noBracketPublished'
   | 'noMatchesScheduled'
+  | 'chooseTournamentToSeeMatches'
+  | 'noSearchMatchesOnDate'
+  | 'noUnfinishedMatchesOnDate'
+  | 'noUnfinishedSearchMatchesOnDate'
+  | 'nextScheduledMatch'
+  | 'latestResult'
+  | 'goToScheduleMatch'
+  | 'checkingTournamentDates'
+  | 'partialTournamentSchedule'
+  | 'noNextMatchPublished'
+  | 'timeToBeConfirmed'
+  | 'opponentToBeConfirmed'
   | 'eventsEntered'
   | 'matchResults'
   | 'matchHistory'
@@ -490,6 +502,18 @@ const dict: Record<Lang, Record<TKey, string>> = {
     selectDrawPrompt: 'Select a draw to view the bracket.',
     noBracketPublished: 'No bracket has been published.',
     noMatchesScheduled: 'No matches scheduled for this day.',
+    chooseTournamentToSeeMatches: 'Choose a tournament to see matches.',
+    noSearchMatchesOnDate: 'No matches for this search on {date}.',
+    noUnfinishedMatchesOnDate: 'No unfinished matches on {date}.',
+    noUnfinishedSearchMatchesOnDate: 'No unfinished matches for this search on {date}.',
+    nextScheduledMatch: 'Next scheduled match',
+    latestResult: 'Latest result',
+    goToScheduleMatch: 'Go to match',
+    checkingTournamentDates: 'Checking other dates…',
+    partialTournamentSchedule: 'Some dates could not be verified.',
+    noNextMatchPublished: 'No upcoming match is listed.',
+    timeToBeConfirmed: 'Time TBA',
+    opponentToBeConfirmed: 'Opponent TBA',
     eventsEntered: 'Events Entered',
     matchResults: 'Match Results',
     matchHistory: 'Match History',
@@ -515,7 +539,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     searchSuggestions: 'Matching players and events',
     eventType: 'Event',
     highlight: 'Highlight',
-    excludeCompleted: 'Excl. Completed Matches',
+    excludeCompleted: 'Hide finished',
     sortByCourt: 'By court',
     sortByMatchNum: 'By match #',
     venue: 'Venue',
@@ -873,6 +897,18 @@ const dict: Record<Lang, Record<TKey, string>> = {
     selectDrawPrompt: 'เลือกตารางแข่งเพื่อดูสาย',
     noBracketPublished: 'ยังไม่มีการประกาศสายการแข่งขัน',
     noMatchesScheduled: 'ไม่มีการแข่งขันในวันนี้',
+    chooseTournamentToSeeMatches: 'เลือกทัวร์นาเมนต์เพื่อดูการแข่งขัน',
+    noSearchMatchesOnDate: 'ไม่พบการแข่งขันที่ตรงกับการค้นหาในวันที่ {date}',
+    noUnfinishedMatchesOnDate: 'ไม่มีการแข่งขันที่ยังไม่จบในวันที่ {date}',
+    noUnfinishedSearchMatchesOnDate: 'ไม่พบการแข่งขันที่ยังไม่จบและตรงกับการค้นหาในวันที่ {date}',
+    nextScheduledMatch: 'แมตช์ถัดไปตามกำหนดการ',
+    latestResult: 'ผลการแข่งขันล่าสุด',
+    goToScheduleMatch: 'ไปที่แมตช์',
+    checkingTournamentDates: 'กำลังตรวจสอบวันอื่น ๆ…',
+    partialTournamentSchedule: 'ตรวจสอบกำหนดการบางวันไม่ได้',
+    noNextMatchPublished: 'ยังไม่มีแมตช์ถัดไปในกำหนดการ',
+    timeToBeConfirmed: 'รอยืนยันเวลา',
+    opponentToBeConfirmed: 'รอยืนยันคู่แข่ง',
     eventsEntered: 'รายการที่ลงแข่ง',
     matchResults: 'ผลการแข่งขัน',
     matchHistory: 'ประวัติการพบกัน',
@@ -898,7 +934,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     searchSuggestions: 'นักกีฬาและประเภทที่ตรงกับคำค้น',
     eventType: 'ประเภท',
     highlight: 'ไฮไลท์',
-    excludeCompleted: 'ไม่รวมคู่ที่จบแล้ว',
+    excludeCompleted: 'ซ่อนคู่ที่จบแล้ว',
     sortByCourt: 'ตามคอร์ท',
     sortByMatchNum: 'ตามลำดับแมตช์',
     venue: 'สนามแข่ง',

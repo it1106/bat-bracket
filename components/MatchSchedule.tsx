@@ -21,6 +21,8 @@ import { buildFilename, captureMatchImageFile, prewarmFontEmbedCSS, shareFile } 
 import JumpToNextButton from '@/components/JumpToNextButton'
 import TournamentStatsPanel from '@/components/TournamentStatsPanel'
 import { fetchBwfAges } from '@/lib/bwfAgesClient'
+import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from '@/lib/playerSchedule'
+import { upcomingCourt } from '@/lib/upcoming-match'
 
 interface Props {
   groups: MatchScheduleGroup[]
@@ -43,6 +45,10 @@ interface Props {
   /** Who the current search stands for, for the schedule picture: a custom
    *  tab's name. Defaults to the search text. */
   teamLabel?: string
+  playerSchedule?: PlayerSchedule
+  playerScheduleStatus?: 'loading' | 'ready' | 'partial'
+  onChooseTournament?: () => void
+  onShowFinished?: () => void
 }
 
 // Extracts the completed sets and the in-progress set from a live record.
@@ -217,8 +223,8 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel }: Props) {
-  const { t, longRound } = useLanguage()
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
+  const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
   // toggle only appears when the day is court-grouped and rows carry a match
@@ -227,6 +233,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // Collapsed schedule groups, keyed by header text (court name / "Match N" /
   // time). Keying by label means each sort mode keeps its own collapse state.
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [scheduleJump, setScheduleJump] = useState<{ date: string; key: string; query: string; tournament?: string } | null>(null)
   const toggleGroup = (key: string) =>
     setCollapsedGroups((prev) => {
       const next = new Set(prev)
@@ -370,6 +377,41 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     if (noNum.length) out.push({ type: 'time', time: '—', matches: noNum })
     return out
   }, [venueGroups, sortMode, hasCourtSchedule])
+
+  // The destination may be on another day, in a collapsed group, or hidden
+  // by the venue filter. Wait for the selected day's actual card to render.
+  useEffect(() => {
+    if (!scheduleJump) return
+    if (scheduleJump.query !== playerQuery || scheduleJump.tournament !== tournamentId) {
+      setScheduleJump(null)
+      return
+    }
+    if (loading || scheduleJump.date !== selectedDay) return
+    const target = displayGroups.find(group => group.matches.some(m => scheduleMatchKey(m) === scheduleJump.key))
+    if (!target) {
+      setScheduleJump(null)
+      return
+    }
+    const header = target.type === 'court' ? target.court : target.time
+    if (collapsedGroups.has(header)) {
+      setCollapsedGroups(prev => new Set(Array.from(prev).filter(key => key !== header)))
+      return
+    }
+    const card = Array.from(containerRef.current?.querySelectorAll<HTMLElement>('[data-schedule-match-key]') ?? [])
+      .find(el => el.dataset.scheduleMatchKey === scheduleJump.key)
+    if (card) {
+      card.focus({ preventScroll: true })
+      card.scrollIntoView?.({ block: 'center' })
+    }
+    setScheduleJump(null)
+  }, [scheduleJump, playerQuery, tournamentId, selectedDay, displayGroups, collapsedGroups, loading, excludeCompleted])
+
+  function jumpToScheduledMatch(item: PlayerScheduleMatch, showFinished: boolean) {
+    setSelectedVenue(ALL_VENUES)
+    if (showFinished) onShowFinished?.()
+    setScheduleJump({ date: item.day.date, key: scheduleMatchKey(item.match), query: playerQuery, tournament: tournamentId })
+    if (item.day.date !== selectedDay) onDayChange(item.day.date)
+  }
 
   const { targetKey, registerTargetRef, isTargetInView, scrollToTarget } =
     useFirstUnplayed(displayGroups, playerQuery, playerClubMap)
@@ -575,6 +617,8 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       ref={isTarget ? registerTargetRef : undefined}
       className={matchCls}
       data-match-key={matchKeyFor(m)}
+      data-schedule-match-key={playerSchedule ? scheduleMatchKey(m) : undefined}
+      tabIndex={playerSchedule ? -1 : undefined}
       onMouseEnter={() => setHoveredKey(matchKey)}
       onMouseLeave={() => setHoveredKey(null)}
       onClick={() => setLockedKey((prev: string | null) => prev === matchKey ? null : matchKey)}
@@ -769,13 +813,57 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     )
   }
 
+  const activeMatchDay = days.find(d => d.date === selectedDay)
+  const localizedDayLabel = (day: MatchDay | undefined, fallback: string) => {
+    const date = new Date((day?.dateIso ?? '') + 'T12:00:00Z')
+    return Number.isNaN(date.getTime()) ? day?.label ?? fallback :
+      date.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+  }
+  const dateLabel = localizedDayLabel(activeMatchDay, selectedDay)
+  // Avoid calling a result the latest until all dates have answered. An
+  // available upcoming match remains useful while further dates load.
+  const featured = playerSchedule?.next ?? (playerScheduleStatus === 'ready' ? playerSchedule?.latest : undefined)
+  const showLatest = !!featured && !playerSchedule?.next
+  const hasQuery = playerQuery.trim() !== ''
+  const matchEmptyCopy = selectedDay && days.length > 0 && (hasQuery || excludeCompleted)
+    ? t(hasQuery ? (excludeCompleted ? 'noUnfinishedSearchMatchesOnDate' : 'noSearchMatchesOnDate') : 'noUnfinishedMatchesOnDate')
+      .replace('{date}', dateLabel)
+    : t(hasQuery ? 'searchNotFound' : 'noMatchesScheduled')
+
   return (
     <div className="match-schedule" ref={containerRef}>
+      {selectedDay !== 'stats' && playerSchedule && (
+        <section className="mb-3 rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--fg)]"
+          aria-label={t(showLatest ? 'latestResult' : 'nextScheduledMatch')}>
+          {showLatest && <p className="mb-1 text-xs">{t('noNextMatchPublished')}</p>}
+          {featured && (
+            <>
+              <p className="font-semibold">{t(showLatest ? 'latestResult' : 'nextScheduledMatch')}</p>
+              <p>{localizedDayLabel(featured.day, featured.day.label)} · {featured.time || t('timeToBeConfirmed')}</p>
+              <p className="break-words">{[featured.match.eventName || featured.match.draw, longRound(featured.match.round), upcomingCourt(featured.match)].filter(Boolean).join(' · ')}</p>
+              <p className="break-words">{featured.opponent ? 'vs. ' + featured.opponent : t('opponentToBeConfirmed')}</p>
+              {showLatest && featured.match.scores.length > 0 && (
+                <p>{featured.match.scores.map(({ t1, t2 }) => t1 + '–' + t2).join(', ')}</p>
+              )}
+              <button type="button" onClick={() => jumpToScheduledMatch(featured, showLatest)}
+                className="mt-1 min-h-[44px] rounded-md border border-[var(--border)] px-3 font-semibold hover:bg-[var(--border)]">
+                {t('goToScheduleMatch')}
+              </button>
+            </>
+          )}
+          <p role="status" className="text-xs">
+            {playerScheduleStatus === 'loading' ? t('checkingTournamentDates') :
+              playerScheduleStatus === 'partial' ? t('partialTournamentSchedule') :
+              !featured ? t('noNextMatchPublished') : ''}
+          </p>
+        </section>
+      )}
+
       {(days.length > 0 || selectedDay === 'stats') && (
         <div className="match-schedule__day-tabs">
           <button
             key="__stats__"
-            onClick={() => onDayChange('stats')}
+            onClick={() => { setScheduleJump(null); onDayChange('stats') }}
             className={[
               'match-schedule__day-tab',
               'match-schedule__day-tab--stats',
@@ -789,7 +877,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           {days.map((d) => (
             <button
               key={d.date}
-              onClick={() => onDayChange(d.date)}
+              onClick={() => { setScheduleJump(null); onDayChange(d.date) }}
               className={[
                 'match-schedule__day-tab',
                 d.date === selectedDay ? 'active' : '',
@@ -814,7 +902,13 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       )}
 
       {selectedDay !== 'stats' && !loading && venueGroups.length === 0 && (
-        <div className="p-8 text-center text-gray-400 text-sm">{t('noMatchesScheduled')}</div>
+        <div className="p-8 text-center text-gray-400 text-sm">
+          {!tournamentId && onChooseTournament ? (
+            <button type="button" className="min-h-[44px] underline text-[var(--fg)]" onClick={onChooseTournament}>
+              {t('chooseTournamentToSeeMatches')}
+            </button>
+          ) : matchEmptyCopy}
+        </div>
       )}
 
       {selectedDay !== 'stats' && !loading && venues.length > 1 && (
@@ -902,9 +996,9 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         })
 
         const hasVisible = rendered.some((r) => r !== null)
-        if (!hasVisible && venueGroups.length > 0 && playerQuery.trim() !== '') {
+        if (!hasVisible && venueGroups.length > 0 && filterActive) {
           return (
-            <div className="p-8 text-center text-gray-400 text-sm">{t('searchNotFound')}</div>
+            <div className="p-8 text-center text-gray-400 text-sm">{matchEmptyCopy}</div>
           )
         }
         if (filterActive && hasVisible) {
