@@ -96,7 +96,7 @@ export function digestPayload(alerts: DueAlert[], tournamentId: string, minuteKe
 export const PUB_TITLES: Record<PublicationKind, { en: string; th: string }> = {
   tournament: { en: 'New tournament', th: 'ทัวร์นาเมนต์ใหม่' },
   bracket: { en: 'Draws are out', th: 'สายการแข่งขันออกแล้ว' },
-  schedule: { en: 'Schedule published', th: 'ตารางแข่งออกแล้ว' },
+  schedule: { en: 'Schedule published', th: 'เวลาแข่งออกแล้ว' },
 }
 
 // Written out rather than formatted with Intl: this runs on the server, where

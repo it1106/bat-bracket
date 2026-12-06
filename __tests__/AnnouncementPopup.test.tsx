@@ -240,7 +240,7 @@ describe('AnnouncementPopup — new tournaments', () => {
     serveBoth(null, [], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
     expect(await screen.findByText('📋 สายการแข่งขันออกแล้ว')).toBeInTheDocument()
-    expect(screen.getByText('📅 ตารางแข่งออกแล้ว')).toBeInTheDocument()
+    expect(screen.getByText('📅 เวลาแข่งออกแล้ว')).toBeInTheDocument()
     expect(screen.getByText('MS U15, WS U15, MD U15, WD U15 +อีก 2')).toBeInTheDocument()
     expect(screen.getByText('20 พ.ย., 21 พ.ย.')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'ข่าวการแข่งขัน' })).toBeInTheDocument()
@@ -266,9 +266,9 @@ describe('AnnouncementPopup — new tournaments', () => {
     localStorage.setItem('batbracket.newTournamentsSeen', JSON.stringify([DRAWS.id]))
     serveBoth(null, [], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
-    expect(await screen.findByText('📅 ตารางแข่งออกแล้ว')).toBeInTheDocument()
+    expect(await screen.findByText('📅 เวลาแข่งออกแล้ว')).toBeInTheDocument()
     expect(screen.queryByText('📋 สายการแข่งขันออกแล้ว')).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'ตารางแข่งออกแล้ว' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'เวลาแข่งออกแล้ว' })).toBeInTheDocument()
   })
 
   it('ignores malformed updates', async () => {

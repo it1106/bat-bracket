@@ -206,7 +206,7 @@ describe('publicationPayload', () => {
     expect(publicationPayload(pub({ kind: 'tournament', items: [] }), 'th', MINUTE).title).toBe('ทัวร์นาเมนต์ใหม่')
     expect(publicationPayload(pub(), 'th', MINUTE).title).toBe('สายการแข่งขันออกแล้ว')
     const s = publicationPayload(pub({ kind: 'schedule', items: ['2026-10-20'] }), 'th', MINUTE)
-    expect(s.title).toBe('ตารางแข่งออกแล้ว')
+    expect(s.title).toBe('เวลาแข่งออกแล้ว')
     expect(s.body).toBe('THE MALL 2026 · 20 ต.ค.')
   })
 
