@@ -25,6 +25,7 @@ import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from 
 import { courtIsTba, upcomingCourt } from '@/lib/upcoming-match'
 import { splitAssignedCourt } from '@/lib/courtDisplay'
 import { getTodayIso } from '@/lib/today'
+import type { MatchAnchor, MatchDetail, ScheduleUi } from '@/lib/scoreboardHistory'
 
 interface Props {
   groups: MatchScheduleGroup[]
@@ -32,6 +33,8 @@ interface Props {
   selectedDay: string
   onDayChange: (date: string) => void
   loading: boolean
+  initialUi?: ScheduleUi
+  onOpenMatchDetail?: (detail: MatchDetail, anchor: MatchAnchor, match: MatchEntry) => void
   playerQuery: string
   excludeCompleted?: boolean
   highlightMatches?: boolean
@@ -208,16 +211,16 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
   // toggle only appears when the day is court-grouped and rows carry a match
   // number (time-grid days are already time-ordered and have neither).
-  const [sortMode, setSortMode] = useState<'court' | 'matchNum'>('court')
+  const [sortMode, setSortMode] = useState<ScheduleUi['sortMode']>(initialUi?.sortMode ?? 'court')
   // Collapsed schedule groups, keyed by header text (court name / "Match N" /
   // time). Keying by label means each sort mode keeps its own collapse state.
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(initialUi?.collapsedGroups))
   const [scheduleJump, setScheduleJump] = useState<{ date: string; key: string; query: string; tournament?: string } | null>(null)
   const toggleGroup = (key: string) =>
     setCollapsedGroups((prev) => {
@@ -321,8 +324,11 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // the selected venue's matches.
   const venues = useMemo(() => collectVenues(groups), [groups])
   const venueSelectId = useId()
-  const [selectedVenue, setSelectedVenue] = useState<string>(ALL_VENUES)
+  const [selectedVenue, setSelectedVenue] = useState(initialUi?.selectedVenue ?? ALL_VENUES)
+  const venueTournament = useRef(tournamentId)
   useEffect(() => {
+    if (tournamentId === venueTournament.current) return
+    venueTournament.current = tournamentId
     setSelectedVenue(ALL_VENUES)
   }, [tournamentId])
   // A day that doesn't use the picked venue (or a tournament with one venue)
@@ -516,7 +522,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   const queries = expandSearchQuery(playerQuery)
   const nameCls = (p: { name: string; playerId: string }) => {
     const cls: string[] = []
-    if (onPlayerClick && p.playerId) cls.push('pm-player-link')
+    if ((onOpenMatchDetail || onPlayerClick) && p.playerId) cls.push('pm-player-link')
     if (highlightMatches && queries.length > 0 && playerMatchesQuery(p, queries, playerClubMap)) cls.push('ms-player-highlight')
     return cls.join(' ')
   }
@@ -609,14 +615,31 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       ? new Date(m.playingAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })
       : ''
     const onCourtTitle = onCourtAt ? `${t('onCourtSince')} ${onCourtAt}` : undefined
+    const openDetail = (e: React.MouseEvent<HTMLElement>, detail: MatchDetail) => {
+      e.stopPropagation()
+      recordMatchView(m)
+      const card = e.currentTarget.closest('.ms-match')
+      if (card && onOpenMatchDetail) {
+        onOpenMatchDetail(detail, {
+          key: scheduleMatchKey(m),
+          top: card.getBoundingClientRect().top,
+          scrollY: window.scrollY,
+          ui: { sortMode, selectedVenue, collapsedGroups: Array.from(collapsedGroups) },
+        }, m)
+      } else if (detail.kind === 'player') onPlayerClick?.(detail.playerId)
+      else if (detail.kind === 'h2h') onH2HClick?.(detail.path, m)
+      else onEventClick?.(detail.drawNum, detail.round)
+    }
+    const canOpenPlayer = !!(onOpenMatchDetail || onPlayerClick)
+
     return (
     <div
       key={matchKey}
       ref={isTarget ? registerTargetRef : undefined}
       className={matchCls}
       data-match-key={matchKeyFor(m)}
-      data-schedule-match-key={playerSchedule ? scheduleMatchKey(m) : undefined}
-      tabIndex={playerSchedule ? -1 : undefined}
+      data-schedule-match-key={scheduleMatchKey(m)}
+      tabIndex={-1}
       onMouseEnter={() => setHoveredKey(matchKey)}
       onMouseLeave={() => setHoveredKey(null)}
       onClick={() => setLockedKey((prev: string | null) => prev === matchKey ? null : matchKey)}
@@ -630,12 +653,12 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           const targetDrawNum = m.eventName && eventToPlayoffDrawNum?.[m.eventName]
             ? eventToPlayoffDrawNum[m.eventName]
             : m.drawNum
-          const canClick = !!onEventClick && !!targetDrawNum
+          const canClick = !!(onOpenMatchDetail || onEventClick) && !!targetDrawNum
           return (
             <span
               className={`ms-event${canClick ? ' ms-event--link' : ''}`}
               title={m.draw}
-              onClick={canClick ? () => { recordMatchView(m); onEventClick!(targetDrawNum, m.round) } : undefined}
+              onClick={canClick ? (e) => openDetail(e, { kind: 'bracket', drawNum: targetDrawNum, round: m.round }) : undefined}
             >{m.draw}</span>
           )
         })()}
@@ -689,10 +712,10 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               : <span className="ms-now-playing-pill">{t('nowPlaying')}</span>}
           </span>
         )}
-        {m.h2hUrl && onH2HClick && m.team1.length > 0 && m.team2.length > 0 && (
+        {m.h2hUrl && (onOpenMatchDetail || onH2HClick) && m.team1.length > 0 && m.team2.length > 0 && (
           <button
             className="ms-h2h-inline"
-            onClick={() => { recordMatchView(m); onH2HClick(m.h2hUrl!, m) }}
+            onClick={(e) => openDetail(e, { kind: 'h2h', path: m.h2hUrl! })}
             title={t('h2hButton')}
           >{t('h2hButton')}</button>
         )}
@@ -711,7 +734,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         {m.team1.length === 0 && m.team2.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
           ? renderTbdOpp(m.tbdOpponents)
           : m.team1.map((p, i) => (
-              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span>{i === 0 && m.winner === 1 && winnerCheck(1)}</div>
+              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={canOpenPlayer && p.playerId ? (e) => openDetail(e, { kind: 'player', playerId: p.playerId }) : undefined}>{medal(1)}{p.name}</span>{i === 0 && m.winner === 1 && winnerCheck(1)}</div>
             ))}
       </div>
       <div className="ms-score ms-d">
@@ -744,7 +767,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         {m.team2.length === 0 && m.team1.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
           ? renderTbdOpp(m.tbdOpponents)
           : m.team2.map((p, i) => (
-              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span>{i === 0 && m.winner === 2 && winnerCheck(2)}</div>
+              <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={canOpenPlayer && p.playerId ? (e) => openDetail(e, { kind: 'player', playerId: p.playerId }) : undefined}>{medal(2)}{p.name}</span>{i === 0 && m.winner === 2 && winnerCheck(2)}</div>
             ))}
       </div>
 
@@ -753,7 +776,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           <div className="ms-board-players">
             {m.team1.length === 0 && m.team2.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
               ? renderTbdOpp(m.tbdOpponents)
-              : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(1)}{p.name}</span></div>)}
+              : m.team1.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={canOpenPlayer && p.playerId ? (e) => openDetail(e, { kind: 'player', playerId: p.playerId }) : undefined}>{medal(1)}{p.name}</span></div>)}
           </div>
           {m.winner === 2 && renderResultStatus(m)}
           {winnerCheck(1)}
@@ -772,7 +795,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
           <div className="ms-board-players">
             {m.team2.length === 0 && m.team1.length > 0 && m.tbdOpponents && m.tbdOpponents.length > 0
               ? renderTbdOpp(m.tbdOpponents)
-              : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={onPlayerClick && p.playerId ? (e) => { e.stopPropagation(); recordMatchView(m); onPlayerClick(p.playerId) } : undefined}>{medal(2)}{p.name}</span></div>)}
+              : m.team2.map((p, i) => <div key={i}>{flag(p)}<span className={nameCls(p)} title={teamTooltip(p)} onClick={canOpenPlayer && p.playerId ? (e) => openDetail(e, { kind: 'player', playerId: p.playerId }) : undefined}>{medal(2)}{p.name}</span></div>)}
           </div>
           {m.winner === 1 && renderResultStatus(m)}
           {winnerCheck(2)}

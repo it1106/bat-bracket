@@ -95,6 +95,7 @@ function hold(match: (url: string) => boolean) {
 
 beforeEach(() => {
   localStorage.clear()
+  window.history.replaceState(null, '', '/')
   mockLive.current = new Map()
   routes = []
   held = []
@@ -401,5 +402,46 @@ describe('the player and head-to-head panels', () => {
 
     expect(shown('Carol Record')).toBe(true)
     expect(shown('Alice Record')).toBe(false)
+  })
+})
+
+describe('returning to a schedule match', () => {
+  let scroll: jest.SpyInstance
+  beforeEach(() => { scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {}) })
+  afterEach(() => { scroll.mockRestore() })
+
+  it('returns from the bracket to the same match, day, search and Hide finished state', async () => {
+    await openPage()
+    await choose(tournamentSelect(), A)
+    await click(await screen.findByRole('button', { name: '03/06' }))
+    await screen.findAllByText('Alice Tuesday')
+    const search = screen.getByPlaceholderText('Player, club, or event')
+    await act(async () => { fireEvent.change(search, { target: { value: 'Alice Tuesday' } }) })
+    await click(screen.getByRole('checkbox', { name: 'Hide finished' }))
+    const card = playerLink('Alice Tuesday').closest('.ms-match')
+    await click(card!.querySelector('.ms-event')!)
+    expect(await screen.findByText('Alice In Singles')).toBeInTheDocument()
+
+    await click(screen.getByRole('button', { name: 'Back to match' }))
+    await waitFor(() => expect(document.activeElement).toBe(playerLink('Alice Tuesday').closest('.ms-match')))
+    expect(screen.getByRole('button', { name: /03\/06/ })).toHaveClass('active')
+    expect(search).toHaveValue('Alice Tuesday')
+    expect(screen.getByRole('checkbox', { name: 'Hide finished' })).toBeChecked()
+    expect(shown('Alice In Singles')).toBe(false)
+  })
+
+  it('Browser Back closes a still-loading match panel and ignores its late answer', async () => {
+    const player = hold(has('/api/player', 'player=100'))
+    await openPage()
+    await choose(tournamentSelect(), A)
+    await screen.findAllByText('Alice Monday')
+    await click(playerLink('Alice Monday'))
+    expect(player.asked()).toBe(1)
+
+    window.history.back()
+    await waitFor(() => expect(document.querySelector('.pm-overlay')).toBeNull())
+    await player.release(profile('Late Player Profile', '100'))
+    expect(shown('Late Player Profile')).toBe(false)
+    await waitFor(() => expect(document.activeElement).toBe(playerLink('Alice Monday').closest('.ms-match')))
   })
 })

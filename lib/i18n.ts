@@ -213,6 +213,7 @@ export type TKey =
   | 'pathChampion'
   | 'pathRecordNote'
   | 'pathLoadFailed'
+  | 'backToMatch'
   | 'h2hButton'
   | 'langToggle'
   | 'statsCareer'
@@ -505,6 +506,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     diskCacheBadgeTooltip: 'Served from disk cache (immutable past data). No live BAT call was made for this page.',
     bracket: 'Bracket',
     matchSchedule: 'Match Schedule',
+    backToMatch: 'Back to match',
     winner: 'Winner',
     notPlayed: 'Not played',
     trackedPlayer: 'Tracked player',
@@ -912,6 +914,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     diskCacheBadgeTooltip: 'ข้อมูลจากแคชดิสก์ (ข้อมูลในอดีตที่ไม่เปลี่ยนแปลง) หน้านี้ไม่ได้ดึงข้อมูลสดจาก BAT',
     bracket: 'สายแข่ง',
     matchSchedule: 'ตารางเวลา',
+    backToMatch: 'กลับไปที่แมตช์',
     winner: 'ผู้ชนะ',
     notPlayed: 'ยังไม่แข่ง',
     trackedPlayer: 'นักกีฬาที่ติดตาม',

@@ -25,6 +25,7 @@ interface Props {
   onPathClick?: (drawNum: string, drawName: string) => void
   /** The tournament the player window is open on; with it, a follow button is shown. */
   tournamentId?: string
+  replaceOnFullProfile?: boolean
 }
 
 
@@ -35,7 +36,7 @@ function scoreStr(entry: MatchEntry, tr: { walkover: string; vsMatch: string; re
   return entry.scores.map((s) => `${s.t1}–${s.t2}`).join(', ')
 }
 
-export default function PlayerModal({ profile, loading, onClose, onH2HClick, onPlayerClick, provider, draws, onPathClick, tournamentId }: Props) {
+export default function PlayerModal({ profile, loading, onClose, onH2HClick, onPlayerClick, provider, draws, onPathClick, tournamentId, replaceOnFullProfile }: Props) {
   const { t, abbrevRound, lang } = useLanguage()
   const scoreTr = { walkover: t('walkover'), vsMatch: t('vsMatch'), retired: t('retired') }
   const [activeEventIds, setActiveEventIds] = useState<Set<string>>(new Set())
@@ -137,7 +138,7 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
                 </div>
               )}
               {fullProfile && (
-                <Link href={`/player/${fullProfile.provider}/${fullProfile.slug}`} className="pm-full-profile-link">
+                <Link href={`/player/${fullProfile.provider}/${fullProfile.slug}`} replace={replaceOnFullProfile} className="pm-full-profile-link">
                   {t('viewFullProfile')} →
                 </Link>
               )}

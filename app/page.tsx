@@ -64,6 +64,10 @@ import { usePlayerNameSuggestions } from '@/lib/usePlayerNameSuggestions'
 import { usePlayerTournamentFilter } from '@/lib/usePlayerTournamentFilter'
 import { tournamentLabel } from '@/lib/tournamentLabel'
 import { groupOlderEvents } from '@/lib/olderEventGroups'
+import {
+  readScoreboardEntry, writeScoreboardEntry, restoreMatchAnchor,
+  type MatchAnchor, type MatchDetail, type ScoreboardEntry, type ScheduleView,
+} from '@/lib/scoreboardHistory'
 import type { BracketData, ApiError, TournamentInfo, DrawInfo, MatchDay, MatchScheduleGroup, MatchesData, PlayerProfile, H2HData, MatchEntry, EventBundle, TournamentOverview, SeedEvent } from '@/lib/types'
 
 // Sentinel <option> value for the dropdown's "Show older events…" entry.
@@ -157,7 +161,7 @@ function prefetchFutureDayHasMatches(
   }
 }
 
-type ViewMode = 'overview' | 'bracket' | 'matches' | 'live' | 'custom'
+type ViewMode = 'overview' | 'bracket' | ScheduleView
 
 export default function Home() {
   const { lang, toggleLang, t } = useLanguage()
@@ -195,6 +199,10 @@ export default function Home() {
   const [fromRound, setFromRound] = useState(0)
   const [fromRoundName, setFromRoundName] = useState('')
   const [viewMode, setViewMode] = useState<ViewMode>('matches')
+  const [historyDetail, setHistoryDetail] = useState<ScoreboardEntry | null>(null)
+  const pendingBack = useRef(false)
+  const [returnToMatch, setReturnToMatch] = useState<{ entry: ScoreboardEntry; revision: number } | null>(null)
+  const restoredRevision = useRef(0)
   const [customTabs, setCustomTabs] = useState<CustomTab[]>([])
   const [activeCustomTabId, setActiveCustomTabId] = useState<string | null>(null)
   const [customModalOpen, setCustomModalOpen] = useState(false)
@@ -582,7 +590,7 @@ export default function Home() {
   }, [])
 
   // Load draws + matches when tournament changes
-  const handleTournamentChange = useCallback(async (id: string) => {
+  const handleTournamentChange = useCallback(async (id: string, returnDay?: string) => {
     // Everything asked for the tournament being left is now out of date: its
     // own load, the day on screen and the open bracket. (The two panels cover
     // the page, so the tournament cannot be changed from under them.)
@@ -699,8 +707,12 @@ export default function Home() {
       if (matchesData && !isApiError(matchesData)) {
         const md = matchesData as MatchesData
         setMatchDays(md.days)
-        setMatchGroups(md.groups)
-        setSelectedDay(md.currentDate || md.days[0]?.date || '')
+        const defaultDate = md.currentDate || md.days[0]?.date || ''
+        const currentDate = (returnDay && md.days.some(day => day.date === returnDay)) ? returnDay : defaultDate
+        const loadingReturnDay = currentDate !== defaultDate
+        setMatchGroups(loadingReturnDay ? [] : md.groups)
+        setSelectedDay(currentDate)
+        if (loadingReturnDay) setLoadingMatches(true)
         const tname = t?.name ?? id
         setAlerts(recordScheduleSnapshot(id, tname, md.days))
         prefetchFutureDayHasMatches(
@@ -714,7 +726,6 @@ export default function Home() {
         // The full-schedule endpoint skips sibling enrichment for speed. Refetch
         // the current day in the background to populate siblingPlayerIds (used
         // by the next-opponent highlight). No loading flicker.
-        const currentDate = md.currentDate || md.days[0]?.date || ''
         if (currentDate) {
           // Wanted only while the reader stays on this day: choosing another
           // (or another tournament) moves dayRequestRef on.
@@ -734,44 +745,11 @@ export default function Home() {
               }
             })
             .catch(() => {})
+            .finally(() => { if (loadingReturnDay && dayStillShown()) setLoadingMatches(false) })
         }
       }
     }
   }, [tournaments, closePath])
-
-  // Pick the initial tournament once the list is known: a `?tournament=` deep
-  // link (e.g. from a player's ranking detail) wins, else restore the last
-  // selection from localStorage.
-  useEffect(() => {
-    if (autoSelectedTournamentRef.current) return
-    if (loadingTournaments || tournaments.length === 0) return
-    autoSelectedTournamentRef.current = true
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const linked = url.searchParams.get('tournament')
-    if (linked) {
-      // Consume the param so a reload or a later dropdown change isn't pulled
-      // back to the linked tournament. Linked ids may be older than the list
-      // (ranking rows span a year), so an unlisted id is opened as-is.
-      const linkedName = url.searchParams.get('name')
-      url.searchParams.delete('tournament')
-      url.searchParams.delete('name')
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-      const match = tournaments.find((t) => t.id.toUpperCase() === linked.toUpperCase())
-      handleTournamentChange(match ? match.id : linked.toUpperCase())
-      // handleTournamentChange names an unlisted id after itself; the link
-      // carries the real name, so use that instead of a bare GUID.
-      if (!match && linkedName) setTournamentName(linkedName)
-      return
-    }
-    const saved = localStorage.getItem('selectedTournament')
-    if (saved) {
-      const match = tournaments.find((t) => t.id === saved)
-      if (match) {
-        handleTournamentChange(saved)
-      }
-    }
-  }, [loadingTournaments, tournaments, handleTournamentChange])
 
   useEffect(() => {
     if (!selectedTournament) return
@@ -956,11 +934,17 @@ export default function Home() {
     setDrawName(d?.name ?? drawNum)
     setBracketHtml('')
     setBracketEntrants(undefined)
+    setEventBundle(null)
     setFromRound(0)
     setFromRoundName('')
     setError(null)
-    await fetchBracketFrom(selectedTournament, drawNum, 0)
-  }, [selectedTournament, draws, fetchBracketFrom])
+    if (d?.isPlayoff && d.eventName) {
+      pendingJumpRef.current = null
+      await fetchEventBundle(selectedTournament, d.eventName)
+    } else {
+      await fetchBracketFrom(selectedTournament, drawNum, 0)
+    }
+  }, [selectedTournament, draws, fetchBracketFrom, fetchEventBundle])
 
   const handlePlayerClick = useCallback(async (playerId: string) => {
     if (!selectedTournament) return
@@ -992,9 +976,9 @@ export default function Home() {
     setModalLoading(false)
   }, [])
 
-  const handleH2HClick = useCallback(async (h2hUrl: string, m: MatchEntry) => {
+  const handleH2HClick = useCallback(async (h2hUrl: string, m?: MatchEntry) => {
     const t = tournaments.find((x) => x.id === selectedTournament)
-    track('h2h_viewed', {
+    if (m) track('h2h_viewed', {
       tournament_id: selectedTournament,
       tournament_name: t?.name ?? '',
       match_id: h2hUrl,
@@ -1074,6 +1058,139 @@ export default function Home() {
     // Only the request the reader is waiting on may end the loading state.
     finally { if (request === dayRequestRef.current) setLoadingMatches(false) }
   }, [selectedTournament, tournaments])
+
+  const returnFromMatchDetail = useCallback(() => {
+    if (!readScoreboardEntry(window.history.state)?.detail || pendingBack.current) return
+    pendingBack.current = true
+    window.history.back()
+  }, [])
+
+  const openMatchDetail = useCallback((detail: MatchDetail, match?: MatchEntry) => {
+    if (detail.kind === 'player') void handlePlayerClick(detail.playerId)
+    else if (detail.kind === 'h2h') void handleH2HClick(detail.path, match)
+    else void handleOpenBracketAtRound(detail.drawNum, detail.round)
+  }, [handlePlayerClick, handleH2HClick, handleOpenBracketAtRound])
+
+  const handleOpenMatchDetail = useCallback((detail: MatchDetail, anchor: MatchAnchor, match: MatchEntry) => {
+    if (!selectedTournament || (viewMode !== 'matches' && viewMode !== 'live' && viewMode !== 'custom')) return
+    const origin = {
+      ...anchor, tournament: selectedTournament, tournamentName, day: selectedDay, view: viewMode,
+      query: playerQuery, excludeCompleted, customTabId: activeCustomTabId,
+    }
+    const entry = { origin, detail }
+    const alreadyInDetail = !!readScoreboardEntry(window.history.state)?.detail
+    if (!alreadyInDetail) writeScoreboardEntry({ origin })
+    writeScoreboardEntry(entry, !alreadyInDetail)
+    setHistoryDetail(entry)
+    openMatchDetail(detail, match)
+  }, [selectedTournament, tournamentName, selectedDay, viewMode, playerQuery, excludeCompleted, activeCustomTabId, openMatchDetail])
+
+  const restoreScoreboard = useCallback((entry: ScoreboardEntry) => {
+    const { origin, detail } = entry
+    // Invalidate requests for panels or draws that Back just left.
+    handleModalClose()
+    handleH2HClose()
+    closePath()
+    bracketRequestRef.current++
+    pendingJumpRef.current = null
+    setLoadingBracket(false)
+    setError(null)
+    if (selectedTournament !== origin.tournament) {
+      void handleTournamentChange(origin.tournament, origin.day)
+      setTournamentName(origin.tournamentName)
+    } else if (selectedDay !== origin.day) {
+      void handleDayChange(origin.day)
+    }
+    setViewMode(origin.view)
+    setPlayerQuery(origin.query)
+    setExcludeCompleted(origin.excludeCompleted)
+    setActiveCustomTabId(origin.customTabId)
+    setHistoryDetail(detail ? entry : null)
+    setReturnToMatch(prev => ({ entry, revision: (prev?.revision ?? 0) + 1 }))
+  }, [selectedTournament, selectedDay, handleTournamentChange, handleDayChange, handleModalClose, handleH2HClose, closePath])
+
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      pendingBack.current = false
+      if (window.location.pathname !== '/') return
+      const entry = readScoreboardEntry(event.state)
+      if (entry) restoreScoreboard(entry)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [restoreScoreboard])
+
+  // Pick the initial tournament once the list is known: a `?tournament=` deep
+  // link (e.g. from a player's ranking detail) wins, else restore the last
+  // selection from localStorage.
+  useEffect(() => {
+    if (autoSelectedTournamentRef.current) return
+    if (loadingTournaments || tournaments.length === 0) return
+    autoSelectedTournamentRef.current = true
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const linked = url.searchParams.get('tournament')
+    if (linked) {
+      // Consume the param so a reload or a later dropdown change isn't pulled
+      // back to the linked tournament. Linked ids may be older than the list
+      // (ranking rows span a year), so an unlisted id is opened as-is.
+      const linkedName = url.searchParams.get('name')
+      url.searchParams.delete('tournament')
+      url.searchParams.delete('name')
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+      const match = tournaments.find((t) => t.id.toUpperCase() === linked.toUpperCase())
+      handleTournamentChange(match ? match.id : linked.toUpperCase())
+      // handleTournamentChange names an unlisted id after itself; the link
+      // carries the real name, so use that instead of a bare GUID.
+      if (!match && linkedName) setTournamentName(linkedName)
+      return
+    }
+    const entry = readScoreboardEntry(window.history.state)
+    if (entry) {
+      restoreScoreboard(entry)
+      return
+    }
+    const saved = localStorage.getItem('selectedTournament')
+    if (saved) {
+      const match = tournaments.find((t) => t.id === saved)
+      if (match) {
+        handleTournamentChange(saved)
+      }
+    }
+  }, [loadingTournaments, tournaments, handleTournamentChange, restoreScoreboard])
+
+  useEffect(() => {
+    if (!returnToMatch || restoredRevision.current === returnToMatch.revision) return
+    const { entry, revision } = returnToMatch
+    if (selectedTournament !== entry.origin.tournament || loadingDraws || loadingMatches) return
+    // Wait for the restored schedule to render and for native/router scroll
+    // restoration to settle. Anchor to the card, not a stale pixel offset.
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        restoredRevision.current = revision
+        restoreMatchAnchor(document, entry.origin)
+        if (entry.detail) openMatchDetail(entry.detail)
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [returnToMatch, selectedTournament, loadingDraws, loadingMatches, openMatchDetail])
+
+  const closePlayerDetail = useCallback(() => {
+    if (h2hLoading || h2hData || pathTarget) return
+    handleModalClose()
+    if (historyDetail?.detail?.kind === 'player') returnFromMatchDetail()
+  }, [h2hLoading, h2hData, pathTarget, handleModalClose, historyDetail, returnFromMatchDetail])
+
+  const closeH2HDetail = useCallback(() => {
+    handleH2HClose()
+    if (historyDetail?.detail?.kind === 'h2h') returnFromMatchDetail()
+  }, [handleH2HClose, historyDetail, returnFromMatchDetail])
+
+  const scheduleReturnProps = (view: ScheduleView) => ({
+    initialUi: returnToMatch?.entry.origin.view === view && returnToMatch.entry.origin.tournament === selectedTournament
+      ? returnToMatch.entry.origin.ui : undefined,
+    onOpenMatchDetail: handleOpenMatchDetail,
+  })
 
   const handleExport = useCallback(() => {
     if (!bracketRef.current) return
@@ -1447,7 +1564,8 @@ export default function Home() {
             {t('bracket')}
           </button>
           <button
-            onClick={() => setViewMode('matches')}
+            onClick={() => historyDetail?.detail?.kind === 'bracket' && viewMode === 'bracket'
+              ? returnFromMatchDetail() : setViewMode('matches')}
             className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
               viewMode === 'matches'
                 ? 'border-[var(--brand)] text-[var(--brand-fg)]'
@@ -1611,6 +1729,12 @@ export default function Home() {
       {/* Bracket view */}
       {viewMode === 'bracket' && (
         <>
+          {historyDetail?.detail?.kind === 'bracket' && (
+            <button type="button" onClick={returnFromMatchDetail}
+              className="mx-3 mt-2 min-h-[44px] px-2 text-sm font-semibold text-[var(--brand-fg)]">
+              <span aria-hidden="true">← </span>{t('backToMatch')}
+            </button>
+          )}
           {!bracketHtml && !eventBundle && !loading && !error && (
             <div className="p-10 text-center text-[var(--muted)] text-sm">
               {!selectedTournament
@@ -1674,6 +1798,8 @@ export default function Home() {
       {/* Matches view */}
       {viewMode === 'matches' && (
         <MatchSchedule
+          key={returnToMatch?.revision ?? 0}
+          {...scheduleReturnProps('matches')}
           groups={matchGroups}
           days={matchDays}
           selectedDay={selectedDay}
@@ -1681,11 +1807,8 @@ export default function Home() {
           loading={loadingMatches}
           playerQuery={playerQuery}
           excludeCompleted={excludeCompleted}
-          onEventClick={handleOpenBracketAtRound}
           eventToPlayoffDrawNum={eventToPlayoffDrawNum}
           playerClubMap={playerClubMap}
-          onPlayerClick={handlePlayerClick}
-          onH2HClick={handleH2HClick}
           liveByCourt={liveByCourt}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
@@ -1707,6 +1830,8 @@ export default function Home() {
         if (!active) return null
         return (
           <MatchSchedule
+            key={returnToMatch?.revision ?? 0}
+            {...scheduleReturnProps('custom')}
             groups={matchGroups}
             days={matchDays}
             selectedDay={selectedDay}
@@ -1716,10 +1841,7 @@ export default function Home() {
             teamLabel={active.nickname}
             excludeCompleted={false}
             highlightMatches={false}
-            onEventClick={handleOpenBracketAtRound}
             playerClubMap={playerClubMap}
-            onPlayerClick={handlePlayerClick}
-            onH2HClick={handleH2HClick}
             liveByCourt={liveByCourt}
             tournamentId={selectedTournament}
             tournamentName={tournamentName}
@@ -1730,6 +1852,8 @@ export default function Home() {
       {/* Live matches view */}
       {viewMode === 'live' && (
         <MatchSchedule
+          key={returnToMatch?.revision ?? 0}
+          {...scheduleReturnProps('live')}
           groups={liveGroups}
           days={[]}
           selectedDay={selectedDay}
@@ -1738,10 +1862,7 @@ export default function Home() {
           playerQuery={playerQuery}
           excludeCompleted={excludeCompleted}
           showJumpToNext={false}
-          onEventClick={handleOpenBracketAtRound}
           playerClubMap={playerClubMap}
-          onPlayerClick={handlePlayerClick}
-          onH2HClick={handleH2HClick}
           liveByCourt={liveByCourt}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
@@ -1753,7 +1874,8 @@ export default function Home() {
         <PlayerModal
           profile={modalProfile}
           loading={modalLoading}
-          onClose={handleModalClose}
+          onClose={closePlayerDetail}
+          replaceOnFullProfile={historyDetail !== null}
           onH2HClick={handleH2HClick}
           onPlayerClick={handlePlayerClick}
           provider={tournaments.find((x) => x.id === selectedTournament)?.provider}
@@ -1780,7 +1902,7 @@ export default function Home() {
         <H2HModal
           data={h2hData}
           loading={h2hLoading}
-          onClose={handleH2HClose}
+          onClose={closeH2HDetail}
         />
       )}
 
