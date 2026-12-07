@@ -37,13 +37,13 @@ export default function OnlinePill() {
       {mode === 'online' && (
         <>
           <span className="online-pill-dot" aria-hidden="true" />
-          {presence.online.toLocaleString()} {t('online')}
+          {presence.online.toLocaleString()}
         </>
       )}
       {mode === 'peak' && (
         <>
           <span className="online-pill-peak" aria-hidden="true">▲</span>
-          {t('onlinePeak').replace('{n}', presence.peak.toLocaleString())}
+          {presence.peak.toLocaleString()}
         </>
       )}
       {mode === 'users' && (
@@ -52,7 +52,7 @@ export default function OnlinePill() {
             <circle cx="8" cy="5" r="3" />
             <path d="M2 14c0-3 2.7-5 6-5s6 2 6 5z" />
           </svg>
-          {t('onlineUsers').replace('{n}', presence.users.toLocaleString())}
+          {presence.users.toLocaleString()}
         </>
       )}
     </button>

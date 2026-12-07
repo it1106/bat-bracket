@@ -1597,7 +1597,7 @@ export default function Home() {
                         {t('searchHelpTryExamples')}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {['MS U17', 'U15 & SF', 'BS, GS'].map((example) => (
+                        {['MS U17', 'U15 & SF', 'BS | GS'].map((example) => (
                           <button
                             key={example}
                             type="button"
