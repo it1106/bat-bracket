@@ -1569,6 +1569,27 @@ html[lang="th"] .pm-section-title {
   margin-bottom: 16px;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .match-schedule__day-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin-bottom: 10px;
+  }
+  .match-schedule__day-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 .match-schedule__day-tab {
   position: relative;
   padding: 5px 12px;
@@ -4052,7 +4073,7 @@ html.dark .pp-ev-chip.pp-active { background: rgba(52,211,153,0.16);
 }
 .dark .app-logo { background-image: url('/logo-batmatch-dark.png?v=4'); }
 @media (max-width: 640px) {
-  .app-logo { width: 220px; }
+  .app-logo { width: 136px; }
 }
 
 /* Ranking rows for BAT doubles/mixed, which rank per PAIRING: both names on

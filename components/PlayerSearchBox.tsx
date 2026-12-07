@@ -107,7 +107,7 @@ const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearc
   )
 
   return (
-    <div ref={wrapRef} className="relative min-w-[150px] shrink-0">
+    <div ref={wrapRef} className="relative flex-1 min-w-[140px] sm:flex-none sm:shrink-0">
       {playerSelected && (
         <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[var(--brand-fg)]">✓</span>
       )}

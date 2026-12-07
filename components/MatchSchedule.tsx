@@ -20,6 +20,8 @@ import { buildTeamSchedule } from '@/lib/teamSchedule'
 import { buildFilename, captureMatchImageFile, prewarmFontEmbedCSS, shareFile } from '@/lib/shareMatchAsImage'
 import JumpToNextButton from '@/components/JumpToNextButton'
 import TournamentStatsPanel from '@/components/TournamentStatsPanel'
+import ShareViewButton from '@/components/ShareViewButton'
+import { collectScheduleCategories, matchInCategory } from '@/lib/scheduleCategories'
 import { fetchBwfAges } from '@/lib/bwfAgesClient'
 import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from '@/lib/playerSchedule'
 import { courtIsTba, upcomingCourt } from '@/lib/upcoming-match'
@@ -59,6 +61,7 @@ interface Props {
   playerScheduleStatus?: 'loading' | 'ready' | 'partial'
   onChooseTournament?: () => void
   onShowFinished?: () => void
+  onClubFilter?: (club: string) => void
 }
 
 // Extracts the completed sets and the in-progress set from a live record.
@@ -214,7 +217,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail, onClubFilter }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -224,7 +227,26 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // Collapsed schedule groups, keyed by header text (court name / "Match N" /
   // time). Keying by label means each sort mode keeps its own collapse state.
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(initialUi?.collapsedGroups))
+  const [selectedCategory, setSelectedCategory] = useState('')
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const mobileFiltersRef = useRef<HTMLDivElement>(null)
   const [scheduleJump, setScheduleJump] = useState<{ date: string; key: string; query: string; tournament?: string } | null>(null)
+  useEffect(() => { setSelectedCategory('') }, [tournamentId, selectedDay])
+  useEffect(() => {
+    if (!mobileFiltersOpen) return
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (mobileFiltersRef.current && !mobileFiltersRef.current.contains(e.target as Node)) setMobileFiltersOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileFiltersOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [mobileFiltersOpen])
   const toggleGroup = (key: string) =>
     setCollapsedGroups((prev) => {
       const next = new Set(prev)
@@ -944,7 +966,12 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       )}
 
       {selectedDay === 'stats' && tournamentId && (
-        <TournamentStatsPanel tournamentId={tournamentId} tournamentName={tournamentName} />
+        <TournamentStatsPanel
+          tournamentId={tournamentId}
+          tournamentName={tournamentName}
+          onPlayerClick={onPlayerClick}
+          onClubFilter={onClubFilter}
+        />
       )}
 
       {selectedDay !== 'stats' && loading && (
@@ -964,86 +991,185 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         </div>
       )}
 
-      {selectedDay !== 'stats' && !loading && (venues.length > 1 || onHighlightResultsChange || onExcludeCompletedChange) && (
-        <div className="ms-toolbar">
-          {venues.length > 1 && (
-            <div className="ms-venue-filter" style={{ marginBottom: 0 }}>
-              <label className="ms-venue-label" htmlFor={venueSelectId}>{t('venue')}</label>
-              <select
-                id={venueSelectId}
-                className="ms-venue-select"
-                value={activeVenue}
-                onChange={(e) => {
-                  setSelectedVenue(e.target.value)
-                  track('schedule_venue_filtered', {
-                    tournament_id: tournamentId,
-                    venue: e.target.value === ALL_VENUES ? 'all' : e.target.value,
-                  })
-                }}
+      {/* Row A: Horizontal scrollable Category chips */}
+      {selectedDay !== 'stats' && !loading && (() => {
+        const categories = collectScheduleCategories(venueGroups)
+        if (categories.length < 2) return null
+        const activeCat = categories.includes(selectedCategory) ? selectedCategory : ''
+        return (
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 mb-2" role="group" aria-label={t('eventType')}>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('')}
+              aria-pressed={activeCat === ''}
+              className={`match-schedule__day-tab${activeCat === '' ? ' active' : ''}`}
+            >
+              {t('categoryAll')}
+            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory((prev) => (prev === cat ? '' : cat))}
+                aria-pressed={activeCat === cat}
+                className={`match-schedule__day-tab${activeCat === cat ? ' active' : ''}`}
               >
-                <option value={ALL_VENUES}>{t('allVenues')}</option>
-                {venues.map((v) => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-            </div>
-          )}
-          {(onHighlightResultsChange || onExcludeCompletedChange) && (
-            <div className="ms-toolbar-toggles">
-              {onHighlightResultsChange && (
-                <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={highlightResults}
-                    onChange={(e) => onHighlightResultsChange(e.target.checked)}
-                    className="accent-yellow-400"
-                  />
-                  {t('highlight')}
-                </label>
-              )}
-              {onExcludeCompletedChange && (
-                <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={excludeCompleted}
-                    onChange={(e) => onExcludeCompletedChange(e.target.checked)}
-                    className="accent-yellow-400"
-                  />
-                  {t('excludeCompleted')}
-                </label>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                {cat}
+              </button>
+            ))}
+          </div>
+        )
+      })()}
 
-      {selectedDay !== 'stats' && !loading && venueGroups.length > 0 && hasCourtSchedule && (
-        <div className="ms-sort-toggle" role="group" aria-label={t('sortByCourt')}>
-          <button
-            className={`match-schedule__day-tab${sortMode === 'court' ? ' active' : ''}`}
-            aria-pressed={sortMode === 'court'}
-            onClick={() => setSortMode('court')}
-          >
-            {t('sortByCourt')}
-          </button>
-          <button
-            className={`match-schedule__day-tab${sortMode === 'matchNum' ? ' active' : ''}`}
-            aria-pressed={sortMode === 'matchNum'}
-            onClick={() => setSortMode('matchNum')}
-          >
-            {t('sortByMatchNum')}
-          </button>
-        </div>
-      )}
+      {/* Row B: Unified controls bar — Venue + Sort always visible;
+          Highlight & Hide finished inline on desktop or inside Filters popover on mobile */}
+      {selectedDay !== 'stats' && !loading && (venues.length > 1 || onHighlightResultsChange || onExcludeCompletedChange || (venueGroups.length > 0 && hasCourtSchedule) || tournamentId) && (() => {
+        const hasFilterOptions = !!onHighlightResultsChange || !!onExcludeCompletedChange
+        const hasActiveFilter = excludeCompleted || !highlightResults
+        return (
+          <div className="ms-toolbar" style={{ marginBottom: 10 }}>
+            <div className="flex items-center gap-2 flex-wrap">
+              {venueGroups.length > 0 && hasCourtSchedule && (
+                <div className="ms-sort-toggle" style={{ marginBottom: 0 }} role="group" aria-label={t('sortByCourt')}>
+                  <button
+                    className={`match-schedule__day-tab${sortMode === 'court' ? ' active' : ''}`}
+                    aria-pressed={sortMode === 'court'}
+                    onClick={() => setSortMode('court')}
+                  >
+                    {t('sortByCourt')}
+                  </button>
+                  <button
+                    className={`match-schedule__day-tab${sortMode === 'matchNum' ? ' active' : ''}`}
+                    aria-pressed={sortMode === 'matchNum'}
+                    onClick={() => setSortMode('matchNum')}
+                  >
+                    {t('sortByMatchNum')}
+                  </button>
+                </div>
+              )}
+
+              {venues.length > 1 && (
+                <div className="ms-venue-filter" style={{ marginBottom: 0 }}>
+                  <label className="ms-venue-label hidden sm:inline" htmlFor={venueSelectId}>{t('venue')}</label>
+                  <select
+                    id={venueSelectId}
+                    aria-label={t('venue')}
+                    className="ms-venue-select"
+                    value={activeVenue}
+                    onChange={(e) => {
+                      setSelectedVenue(e.target.value)
+                      track('schedule_venue_filtered', {
+                        tournament_id: tournamentId,
+                        venue: e.target.value === ALL_VENUES ? 'all' : e.target.value,
+                      })
+                    }}
+                  >
+                    <option value={ALL_VENUES}>{t('allVenues')}</option>
+                    {venues.map((v) => (
+                      <option key={v} value={v}>{v}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Desktop inline checkboxes (wrapped in plain Tailwind div so custom CSS
+                  display rules on .ms-toolbar-toggles don't override hidden on mobile) */}
+              {(onHighlightResultsChange || onExcludeCompletedChange) && (
+                <div className="hidden sm:flex items-center gap-3 flex-wrap">
+                  <div className="ms-toolbar-toggles">
+                    {onHighlightResultsChange && (
+                      <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={highlightResults}
+                          onChange={(e) => onHighlightResultsChange(e.target.checked)}
+                          className="accent-yellow-400"
+                        />
+                        {t('highlight')}
+                      </label>
+                    )}
+                    {onExcludeCompletedChange && (
+                      <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={excludeCompleted}
+                          onChange={(e) => onExcludeCompletedChange(e.target.checked)}
+                          className="accent-yellow-400"
+                        />
+                        {t('excludeCompleted')}
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 ml-auto">
+              {/* Mobile Filter popover (Highlight + Hide finished) */}
+              {hasFilterOptions && (
+                <div ref={mobileFiltersRef} className="relative sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                    aria-expanded={mobileFiltersOpen}
+                    aria-haspopup="true"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-xs font-semibold whitespace-nowrap"
+                  >
+                    <span aria-hidden="true">⚙</span>
+                    <span>{t('filtersLabel')}</span>
+                    {hasActiveFilter && <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand)]" aria-hidden="true" />}
+                  </button>
+                  {mobileFiltersOpen && (
+                    <div
+                      role="dialog"
+                      aria-label={t('filtersLabel')}
+                      className="absolute right-0 top-full mt-1.5 z-[60] w-[200px] rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] shadow-xl p-3 space-y-2.5"
+                    >
+                      {onHighlightResultsChange && (
+                        <label className="flex items-center gap-2 text-xs text-[var(--fg)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={highlightResults}
+                            onChange={(e) => onHighlightResultsChange(e.target.checked)}
+                            className="accent-yellow-400"
+                          />
+                          {t('highlight')}
+                        </label>
+                      )}
+                      {onExcludeCompletedChange && (
+                        <label className="flex items-center gap-2 text-xs text-[var(--fg)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={excludeCompleted}
+                            onChange={(e) => onExcludeCompletedChange(e.target.checked)}
+                            className="accent-yellow-400"
+                          />
+                          {t('excludeCompleted')}
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+              {tournamentId && <ShareViewButton title={tournamentName} compactOnMobile />}
+            </div>
+          </div>
+        )
+      })()}
 
       {selectedDay !== 'stats' && !loading && (() => {
-        const filterActive = playerQuery.trim() !== '' || excludeCompleted
+        const categories = collectScheduleCategories(venueGroups)
+        const activeCat = categories.includes(selectedCategory) ? selectedCategory : ''
+        const filterActive = playerQuery.trim() !== '' || excludeCompleted || activeCat !== ''
         let total = 0
         const allFiltered: MatchEntry[] = []
         const rendered = displayGroups.map((group, gi) => {
-          const queryFiltered = playerQuery
-            ? group.matches.filter((m) => matchesQuery(m, playerQuery, playerClubMap))
+          const catFiltered = activeCat
+            ? group.matches.filter((m) => matchInCategory(m, activeCat))
             : group.matches
+          const queryFiltered = playerQuery
+            ? catFiltered.filter((m) => matchesQuery(m, playerQuery, playerClubMap))
+            : catFiltered
           const filtered = excludeCompleted
             ? queryFiltered.filter((m) => m.winner === null)
             : queryFiltered

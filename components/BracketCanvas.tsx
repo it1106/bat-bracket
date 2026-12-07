@@ -30,6 +30,7 @@ export default function BracketCanvas({
   const containerRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const scaleRef = useRef(1)
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const [isPinching, setIsPinching] = useState(false)
   const lastTouchDistance = useRef<number | null>(null)
   const [hintAcknowledged, setHintAcknowledged] = useState(() => {
@@ -110,14 +111,15 @@ export default function BracketCanvas({
     labels[1]?.classList.add('bk-round-label--hint')
   }, [bracketHtml, hintAcknowledged])
 
-  // Scroll to first match after DOM updates with new displayHtml
-  useEffect(() => {
-    if (!containerRef.current || !playerQuery.trim()) return
-    const firstMatch = containerRef.current.querySelector<HTMLElement>('.bk-row.tracked, .match__row.highlighted')
-    if (!firstMatch) return
+  const scrollToMatchedIndex = useCallback((index: number) => {
+    if (!containerRef.current) return
+    const boxes = Array.from(containerRef.current.querySelectorAll<HTMLElement>('.bk-match-box'))
+      .filter((box) => box.querySelector('.bk-row.tracked'))
+    const target = boxes[index] ?? containerRef.current.querySelector<HTMLElement>('.bk-row.tracked, .match__row.highlighted')
+    if (!target) return
     const scrollEl = containerRef.current.parentElement
     if (!scrollEl) return
-    const elemRect = firstMatch.getBoundingClientRect()
+    const elemRect = target.getBoundingClientRect()
     const scrollRect = scrollEl.getBoundingClientRect()
     const s = scaleRef.current
     scrollEl.scrollTo({
@@ -125,7 +127,14 @@ export default function BracketCanvas({
       left: Math.max(0, scrollEl.scrollLeft + (elemRect.left - scrollRect.left - 50) / s),
       behavior: 'smooth',
     })
-  }, [displayHtml, playerQuery])
+  }, [])
+
+  // Scroll to first match after DOM updates with new displayHtml
+  useEffect(() => {
+    setActiveMatchIdx(0)
+    if (!containerRef.current || !playerQuery.trim()) return
+    scrollToMatchedIndex(0)
+  }, [displayHtml, playerQuery, scrollToMatchedIndex])
 
   // Pinch-zoom handling
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -164,6 +173,26 @@ export default function BracketCanvas({
   const zoomIn = useCallback(() => setScale((s) => Math.min(MAX_ZOOM, s * 1.2)), [])
   const zoomOut = useCallback(() => setScale((s) => Math.max(MIN_ZOOM, s / 1.2)), [])
   const resetZoom = useCallback(() => setScale(1), [])
+  const fitToWidth = useCallback(() => {
+    const contentEl = containerRef.current
+    const scrollEl = contentEl?.parentElement
+    if (!contentEl || !scrollEl) return
+    const naturalWidth = contentEl.scrollWidth
+    const viewportWidth = scrollEl.clientWidth - 24
+    if (naturalWidth <= 0 || viewportWidth <= 0) return
+    const next = Math.min(1, Math.max(MIN_ZOOM, viewportWidth / naturalWidth))
+    setScale(next)
+    scrollEl.scrollTo({ left: 0, behavior: 'smooth' })
+  }, [])
+
+  const stepMatch = useCallback((delta: number) => {
+    if (matchCount <= 1) return
+    setActiveMatchIdx((prev) => {
+      const next = (prev + delta + matchCount) % matchCount
+      scrollToMatchedIndex(next)
+      return next
+    })
+  }, [matchCount, scrollToMatchedIndex])
 
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const label = (e.target as Element).closest('.bk-round-label')
@@ -191,16 +220,36 @@ export default function BracketCanvas({
 
   return (
     <div className="relative w-full h-full">
-      {/* Match count for the current search — floats over the canvas like the
-          zoom controls, so the bracket view keeps highlighting in place while
-          still reporting how many matches the searched player appears in. */}
+      {/* Match count & Prev/Next stepper for the current search */}
       {showMatchCount && (
-        <div className="absolute top-4 left-4 z-50 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--fg)] shadow-sm">
-          {t('filterMatchCount').replace('{n}', String(matchCount)).replace('{s}', matchCount === 1 ? '' : 'es')}
+        <div className="absolute top-4 left-4 z-50 inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--fg)] shadow-sm">
+          <span>
+            {matchCount > 1
+              ? `${activeMatchIdx + 1} / ${matchCount}`
+              : t('filterMatchCount').replace('{n}', String(matchCount)).replace('{s}', matchCount === 1 ? '' : 'es')}
+          </span>
+          {matchCount > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => stepMatch(-1)}
+                aria-label={t('bracketPrevMatch')}
+                title={t('bracketPrevMatch')}
+                className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] leading-none"
+              >‹</button>
+              <button
+                type="button"
+                onClick={() => stepMatch(1)}
+                aria-label={t('bracketNextMatch')}
+                title={t('bracketNextMatch')}
+                className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] leading-none"
+              >›</button>
+            </>
+          )}
         </div>
       )}
       {/* Zoom controls. Min-width rather than a fixed width: the column
-          stretches all three to the widest, so "100%" never overflows when
+          stretches all buttons to the widest, so "100%" never overflows when
           text is scaled up on phones. */}
       <div className="absolute top-4 right-4 z-50 flex flex-col gap-1">
         <button
@@ -218,6 +267,13 @@ export default function BracketCanvas({
           className="min-w-[2rem] h-8 px-1 bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)] rounded-md text-xs font-bold shadow-sm hover:bg-[var(--bg)]"
           title="Reset zoom"
         >{Math.round(scale * 100)}%</button>
+        <button
+          type="button"
+          onClick={fitToWidth}
+          className="min-w-[2rem] h-8 px-1.5 bg-[var(--surface)] border border-[var(--border)] text-[var(--fg)] rounded-md text-xs font-semibold shadow-sm hover:bg-[var(--bg)]"
+          title={t('bracketFitWidth')}
+          aria-label={t('bracketFitWidth')}
+        >{t('bracketFitWidth')}</button>
       </div>
 
       {/* Zoomable container */}

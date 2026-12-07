@@ -19,6 +19,8 @@ import type { StatsClubMedalist, StatsClubRoster, StatsCountryRoster, StatsPlaye
 interface Props {
   tournamentId: string
   tournamentName?: string
+  onPlayerClick?: (playerId: string) => void
+  onClubFilter?: (club: string) => void
 }
 
 const fmt = (n: number) => n.toLocaleString('en-US')
@@ -42,7 +44,7 @@ function formatDuration(minutes: number, lang: 'en' | 'th'): string {
   return `${m}m`
 }
 
-export default function TournamentStatsPanel({ tournamentId, tournamentName }: Props) {
+export default function TournamentStatsPanel({ tournamentId, tournamentName, onPlayerClick, onClubFilter }: Props) {
   const { t, lang } = useLanguage()
   const [stats, setStats] = useState<TournamentStats | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -317,7 +319,18 @@ export default function TournamentStatsPanel({ tournamentId, tournamentName }: P
               {(clubMedalsExpanded ? medalRows : medalRows.slice(0, 10)).map((c, i) => (
                 <tr key={c.club}>
                   <td className="stats-rank">{i + 1}</td>
-                  <td>{c.club}</td>
+                  <td>
+                    {onClubFilter ? (
+                      <button
+                        type="button"
+                        className="stats-country-link"
+                        title={t('filterByClub')}
+                        onClick={() => onClubFilter(c.club)}
+                      >
+                        {c.club}
+                      </button>
+                    ) : c.club}
+                  </td>
                   <td className="stats-num">
                     <MedalCell count={c.gold} medalists={c.goldMedalists} bold />
                   </td>
@@ -356,10 +369,43 @@ export default function TournamentStatsPanel({ tournamentId, tournamentName }: P
               <tr key={p.playerId}>
                 <td className="stats-rank">{i + 1}</td>
                 <td>
-                  {p.name}{p.seed && <span className="stats-seed"> {p.seed}</span>}
-                  {p.club && <div className="stats-club-m">{p.club}</div>}
+                  {onPlayerClick && p.playerId ? (
+                    <button
+                      type="button"
+                      className="stats-country-link"
+                      onClick={() => onPlayerClick(p.playerId)}
+                    >
+                      {p.name}
+                    </button>
+                  ) : p.name}
+                  {p.seed && <span className="stats-seed"> {p.seed}</span>}
+                  {p.club && (
+                    <div className="stats-club-m">
+                      {onClubFilter ? (
+                        <button
+                          type="button"
+                          className="stats-country-link"
+                          title={t('filterByClub')}
+                          onClick={() => onClubFilter(p.club)}
+                        >
+                          {p.club}
+                        </button>
+                      ) : p.club}
+                    </div>
+                  )}
                 </td>
-                <td className="stats-club-d">{p.club}</td>
+                <td className="stats-club-d">
+                  {p.club && onClubFilter ? (
+                    <button
+                      type="button"
+                      className="stats-country-link"
+                      title={t('filterByClub')}
+                      onClick={() => onClubFilter(p.club)}
+                    >
+                      {p.club}
+                    </button>
+                  ) : p.club}
+                </td>
                 <td className="stats-num stats-wl">
                   <WLCell wins={p.wins} losses={p.losses} results={p.results} lang={lang} />
                 </td>
@@ -381,10 +427,42 @@ export default function TournamentStatsPanel({ tournamentId, tournamentName }: P
                 <tr key={p.playerId}>
                   <td className="stats-num"><b>{p.events.length}</b></td>
                   <td>
-                    {p.name}
-                    {p.club && <div className="stats-club-m">{p.club}</div>}
+                    {onPlayerClick && p.playerId ? (
+                      <button
+                        type="button"
+                        className="stats-country-link"
+                        onClick={() => onPlayerClick(p.playerId)}
+                      >
+                        {p.name}
+                      </button>
+                    ) : p.name}
+                    {p.club && (
+                      <div className="stats-club-m">
+                        {onClubFilter ? (
+                          <button
+                            type="button"
+                            className="stats-country-link"
+                            title={t('filterByClub')}
+                            onClick={() => onClubFilter(p.club)}
+                          >
+                            {p.club}
+                          </button>
+                        ) : p.club}
+                      </div>
+                    )}
                   </td>
-                  <td className="stats-club-d">{p.club}</td>
+                  <td className="stats-club-d">
+                    {p.club && onClubFilter ? (
+                      <button
+                        type="button"
+                        className="stats-country-link"
+                        title={t('filterByClub')}
+                        onClick={() => onClubFilter(p.club)}
+                      >
+                        {p.club}
+                      </button>
+                    ) : p.club}
+                  </td>
                   <td>{p.events.join(' + ')}</td>
                 </tr>
               ))}

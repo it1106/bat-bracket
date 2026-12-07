@@ -28,6 +28,7 @@ import DiskCacheBadge from '@/components/DiskCacheBadge'
 import OnlinePill from '@/components/OnlinePill'
 import DisplaySettingsMenu from '@/components/DisplaySettingsMenu'
 import TournamentLanding from '@/components/TournamentLanding'
+import ShareViewButton from '@/components/ShareViewButton'
 import AlertBell from '@/components/AlertBell'
 import { buildUrlSearch, parseUrlState } from '@/lib/urlState'
 import {
@@ -1088,6 +1089,15 @@ export default function Home() {
     finally { if (request === dayRequestRef.current) setLoadingMatches(false) }
   }, [selectedTournament, tournaments])
 
+  const handleStatsClubFilter = useCallback((club: string) => {
+    setPlayerQuery(club)
+    setViewMode('matches')
+    if (selectedDay === 'stats') {
+      const fallbackDay = matchDays.find((d) => d.hasMatches !== false)?.date ?? matchDays[0]?.date ?? ''
+      if (fallbackDay) void handleDayChange(fallbackDay)
+    }
+  }, [selectedDay, matchDays, handleDayChange])
+
   const returnFromMatchDetail = useCallback(() => {
     if (!readScoreboardEntry(window.history.state)?.detail || pendingBack.current) return
     pendingBack.current = true
@@ -1401,8 +1411,8 @@ export default function Home() {
         className="sticky top-0 z-50 bg-[var(--surface)] border-b border-[var(--border)] shadow-sm transition-transform duration-300"
         style={{ transform: headerVisible ? 'translateY(0)' : 'translateY(-100%)' }}
       >
-        <div className="flex items-end gap-2.5 px-4 py-2 flex-wrap">
-          <div className="flex flex-col whitespace-nowrap mr-1">
+        <div className="flex items-center sm:items-end gap-x-2 gap-y-1.5 sm:gap-2.5 px-3 py-1.5 sm:px-4 sm:py-2 flex-wrap">
+          <div className="order-1 flex flex-col whitespace-nowrap sm:mr-1">
             {/* The logo carries the wordmark and the "Unofficial Scoreboard"
                 tagline as artwork, so it replaces the three appTitle spans —
                 but not the subtitle under it, which is the accuracy notice. */}
@@ -1415,12 +1425,12 @@ export default function Home() {
               title={t('appLogoRefresh')}
               onClick={() => window.location.reload()}
             />
-            <span className="text-[length:calc(11px*var(--text-scale))] text-[var(--muted)]">{t('appSubtitle')}</span>
+            <span className={`text-[length:calc(11px*var(--text-scale))] text-[var(--muted)]${selectedTournament ? ' hidden sm:inline' : ''}`}>{t('appSubtitle')}</span>
           </div>
 
           {/* Tournament selector */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
+          <div className="order-3 sm:order-2 flex flex-col gap-1 w-full sm:w-auto">
+            <div className="hidden sm:flex items-center justify-between gap-2">
               <label className="text-[length:calc(14px*var(--text-scale))] font-semibold uppercase tracking-wide" style={{ color: 'var(--red)' }}>
                 {t('tournament')}
                 {playerTournamentIds && (
@@ -1441,75 +1451,90 @@ export default function Home() {
                 </a>
               )}
             </div>
-            <select
-              ref={tournamentSelectRef}
-              value={selectedTournament}
-              onChange={(e) => {
-                if (e.target.value === SHOW_OLDER_VALUE) {
-                  // Not a tournament: reveal the older group and reopen the
-                  // picker on it. The controlled value snaps back to the
-                  // current selection on re-render.
-                  setShowOlderPast(true)
-                  requestAnimationFrame(() => {
-                    try { tournamentSelectRef.current?.showPicker() } catch {}
-                  })
-                  return
-                }
-                if (e.target.value !== selectedTournament && typeof window !== 'undefined' && window.location.pathname === '/') {
-                  const nextSearch = buildUrlSearch({ tournament: e.target.value, view: 'matches', q: playerQuery })
-                  window.history.pushState(window.history.state, '', window.location.pathname + nextSearch + window.location.hash)
-                }
-                handleTournamentChange(e.target.value)
-              }}
-              disabled={loadingTournaments}
-              className="border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs min-w-[220px] max-w-[350px] bg-[var(--surface)] text-[var(--fg)] focus:outline-none focus:border-[var(--brand)] disabled:opacity-50"
-            >
-              <option value="">
-                {loadingTournaments ? t('loading') : t('selectTournament')}
-              </option>
-              {tournaments.filter((tn) => !tn.done && playedBySearched(tn)).map((tn) => (
-                <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
-              ))}
-              {recentPastTournaments.length > 0 && (
-                <optgroup label={t('pastEvents')}>
-                  {recentPastTournaments.map((tn) => (
-                    <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
-                  ))}
-                </optgroup>
-              )}
-              {olderShown && olderPastTournaments.length > 0 && (
-                // One group per year and provider (BAT 2026, BWF 2026, BAT 2025…)
-                // so a long history stays scannable.
-                groupOlderEvents(olderPastTournaments).map((g) => (
-                  <optgroup key={g.label} label={g.label}>
-                    {g.items.map((tn) => (
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <select
+                ref={tournamentSelectRef}
+                aria-label={t('tournament')}
+                value={selectedTournament}
+                onChange={(e) => {
+                  if (e.target.value === SHOW_OLDER_VALUE) {
+                    // Not a tournament: reveal the older group and reopen the
+                    // picker on it. The controlled value snaps back to the
+                    // current selection on re-render.
+                    setShowOlderPast(true)
+                    requestAnimationFrame(() => {
+                      try { tournamentSelectRef.current?.showPicker() } catch {}
+                    })
+                    return
+                  }
+                  if (e.target.value !== selectedTournament && typeof window !== 'undefined' && window.location.pathname === '/') {
+                    const nextSearch = buildUrlSearch({ tournament: e.target.value, view: 'matches', q: playerQuery })
+                    window.history.pushState(window.history.state, '', window.location.pathname + nextSearch + window.location.hash)
+                  }
+                  handleTournamentChange(e.target.value)
+                }}
+                disabled={loadingTournaments}
+                className="flex-1 min-w-0 sm:flex-none border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs sm:min-w-[160px] sm:max-w-[260px] lg:max-w-[340px] truncate bg-[var(--surface)] text-[var(--fg)] focus:outline-none focus:border-[var(--brand)] disabled:opacity-50"
+              >
+                <option value="">
+                  {loadingTournaments ? t('loading') : t('selectTournament')}
+                </option>
+                {tournaments.filter((tn) => !tn.done && playedBySearched(tn)).map((tn) => (
+                  <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
+                ))}
+                {recentPastTournaments.length > 0 && (
+                  <optgroup label={t('pastEvents')}>
+                    {recentPastTournaments.map((tn) => (
                       <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
                     ))}
                   </optgroup>
-                ))
+                )}
+                {olderShown && olderPastTournaments.length > 0 && (
+                  // One group per year and provider (BAT 2026, BWF 2026, BAT 2025…)
+                  // so a long history stays scannable.
+                  groupOlderEvents(olderPastTournaments).map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.items.map((tn) => (
+                        <option key={tn.id} value={tn.id}>{tournamentLabel(tn, lang)}</option>
+                      ))}
+                    </optgroup>
+                  ))
+                )}
+                {!olderShown && olderPastTournaments.length > 0 && (
+                  <option value={SHOW_OLDER_VALUE}>{t('showOlderEvents')}</option>
+                )}
+                {selectedOutsideDropdown && (
+                  <optgroup label={t('pastEvents')}>
+                    <option value={selectedTournament}>{selectedOutsideLabel}</option>
+                  </optgroup>
+                )}
+              </select>
+              {selectedTournamentInfo?.officialUrl && (
+                <a
+                  href={selectedTournamentInfo.officialUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={t('officialPage')}
+                  className="sm:hidden shrink-0 inline-flex items-center px-2 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] text-[length:calc(10px*var(--text-scale))] font-semibold text-[var(--brand-fg)] whitespace-nowrap"
+                >
+                  {selectedTournamentInfo.provider === 'bwf' ? 'BWF' : 'BAT'} ↗
+                </a>
               )}
-              {!olderShown && olderPastTournaments.length > 0 && (
-                <option value={SHOW_OLDER_VALUE}>{t('showOlderEvents')}</option>
-              )}
-              {selectedOutsideDropdown && (
-                <optgroup label={t('pastEvents')}>
-                  <option value={selectedTournament}>{selectedOutsideLabel}</option>
-                </optgroup>
-              )}
-            </select>
+            </div>
           </div>
 
           {/* Draw selector — only relevant in bracket view */}
           {viewMode === 'bracket' && (
-            <div className="flex flex-col gap-1">
-              <label className={`${lang === 'th' ? 'text-[length:calc(12px*var(--text-scale))]' : 'text-[length:calc(10px*var(--text-scale))]'} font-semibold text-[var(--muted)] uppercase tracking-wide`}>
+            <div className="order-5 sm:order-3 flex flex-col gap-1 w-full sm:w-auto">
+              <label className={`hidden sm:block ${lang === 'th' ? 'text-[length:calc(12px*var(--text-scale))]' : 'text-[length:calc(10px*var(--text-scale))]'} font-semibold text-[var(--muted)] uppercase tracking-wide`}>
                 {t('draw')}
               </label>
               <select
+                aria-label={t('draw')}
                 value={selectedDraw}
                 onChange={(e) => handleDrawChange(e.target.value)}
                 disabled={!selectedTournament || loadingDraws || draws.length === 0 || allDrawsUnentered}
-                className="border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs min-w-[160px] bg-[var(--surface)] text-[var(--fg)] focus:outline-none focus:border-[var(--brand)] disabled:opacity-50"
+                className="border border-[var(--border)] rounded-md px-2.5 py-1.5 text-xs w-full sm:w-auto sm:min-w-[160px] bg-[var(--surface)] text-[var(--fg)] focus:outline-none focus:border-[var(--brand)] disabled:opacity-50"
               >
                 <option value="">
                   {loadingDraws
@@ -1529,25 +1554,34 @@ export default function Home() {
 
           {/* Player search. Always shown: besides the match list it also narrows
               the tournament dropdown to the searched players' tournaments. */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5">
+          <div className="order-4 sm:order-3 flex flex-col gap-1 w-full sm:w-auto">
+            <div className="hidden sm:flex items-center gap-1.5">
               <label className={`${lang === 'th' ? 'text-[length:calc(12px*var(--text-scale))]' : 'text-[length:calc(10px*var(--text-scale))]'} font-semibold text-[var(--muted)] uppercase tracking-wide`}>
                 {t('trackLabel')}
               </label>
-              <span ref={searchHelpRef} className="relative inline-block">
+            </div>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <PlayerSearchBox
+                ref={playerSearchRef}
+                value={playerQuery}
+                onChange={setPlayerQuery}
+                candidates={selectedTournament ? searchCandidates : indexNameSuggestions}
+                playerSelected={viewMode === 'matches' && !!exactPlayer}
+              />
+              <span ref={searchHelpRef} className="relative inline-block shrink-0">
                 <button
                   type="button"
                   onClick={() => setSearchHelpOpen((o) => !o)}
                   aria-label={t('searchHelpLabel')}
                   aria-expanded={searchHelpOpen}
                   aria-haspopup="true"
-                  className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-[var(--muted)] text-[length:calc(10px*var(--text-scale))] font-bold text-[var(--muted)] leading-none hover:bg-[var(--border)] hover:text-[var(--fg)] cursor-pointer"
+                  className="inline-flex items-center justify-center w-6 h-6 sm:w-5 sm:h-5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[length:calc(11px*var(--text-scale))] font-bold text-[var(--muted)] leading-none hover:bg-[var(--border)] hover:text-[var(--fg)] cursor-pointer"
                 >?</button>
                 {searchHelpOpen && (
                   <div
                     role="dialog"
                     aria-label={t('searchHelpLabel')}
-                    className="absolute left-0 top-full mt-1.5 z-[70] w-[min(320px,calc(100vw-24px))] p-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] text-xs leading-relaxed shadow-xl normal-case tracking-normal font-normal space-y-2.5"
+                    className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 z-[70] w-[min(320px,calc(100vw-24px))] p-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] text-xs leading-relaxed shadow-xl normal-case tracking-normal font-normal space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <p className="m-0">{t('searchHelp')}</p>
@@ -1583,36 +1617,30 @@ export default function Home() {
                 )}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <PlayerSearchBox
-                ref={playerSearchRef}
-                value={playerQuery}
-                onChange={setPlayerQuery}
-                candidates={selectedTournament ? searchCandidates : indexNameSuggestions}
-                playerSelected={viewMode === 'matches' && !!exactPlayer}
-              />
-            </div>
           </div>
 
-          {/* Right-side controls: compact single-row cluster on desktop,
-              with DisplaySettingsMenu consolidating theme, text size, and language. */}
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          {/* Right-side controls: sits beside the logo on mobile Row 1,
+              and on the right on desktop. */}
+          <div className="order-2 sm:order-4 ml-auto flex items-center justify-end gap-1 sm:gap-1.5">
             <OnlinePill />
             <DiskCacheBadge visible={diskCache} />
             {viewMode === 'bracket' && (
-              <button
-                onClick={handleExport}
-                disabled={!bracketHtml || loading || noBracketPublished}
-                className="bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors"
-              >
-                {t('exportJpg')}
-              </button>
+              <>
+                <ShareViewButton title={tournamentName} compactOnMobile />
+                <button
+                  onClick={handleExport}
+                  disabled={!bracketHtml || loading || noBracketPublished}
+                  className="bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white rounded-md px-2.5 sm:px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors"
+                >
+                  {t('exportJpg')}
+                </button>
+              </>
             )}
             <Link
               href="/leaderboards"
               title={t('leaderboards')}
               aria-label={t('leaderboards')}
-              className="inline-flex items-center justify-center w-[30px] h-[28px] rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-sm"
+              className="inline-flex items-center justify-center w-[28px] sm:w-[30px] h-[28px] rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-sm"
             >🏆</Link>
             <AlertBell
               alerts={alerts}
@@ -1941,6 +1969,8 @@ export default function Home() {
             try { tournamentSelectRef.current?.showPicker?.() } catch { /* focus is the fallback */ }
           }}
           onShowFinished={() => setExcludeCompleted(false)}
+          onPlayerClick={handlePlayerClick}
+          onClubFilter={handleStatsClubFilter}
         />
       )}
 

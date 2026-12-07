@@ -458,6 +458,10 @@ export type TKey =
   | 'displaySettings' | 'themeLabel' | 'textSizeLabel' | 'languageLabel'
   | 'searchHelpLabel' | 'searchHelpTryExamples'
   | 'newsTitle' | 'newsOpen' | 'newsOk' | 'newsMore' | 'homeBack'
+  | 'shareView' | 'shareViewCopied'
+  | 'categoryAll'
+  | 'bracketFitWidth' | 'bracketPrevMatch' | 'bracketNextMatch'
+  | 'filterByClub' | 'filtersLabel'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
   | 'lbThreeSetterWinsHelp' | 'lbComebackWinsHelp' | 'lbDeciderRecordHelp' | 'lb3GamersHelp'
@@ -510,7 +514,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     diskCacheBadge: 'Cached',
     diskCacheBadgeTooltip: 'Served from disk cache (immutable past data). No live BAT call was made for this page.',
     bracket: 'Bracket',
-    matchSchedule: 'Match Schedule',
+    matchSchedule: 'Schedule',
     backToMatch: 'Back to match',
     winner: 'Winner',
     notPlayed: 'Not played',
@@ -889,6 +893,14 @@ const dict: Record<Lang, Record<TKey, string>> = {
     newsOk: 'Dismiss',
     newsMore: '+{n} more',
     homeBack: 'Home',
+    shareView: 'Share',
+    shareViewCopied: 'Copied!',
+    categoryAll: 'All',
+    bracketFitWidth: 'Fit',
+    bracketPrevMatch: 'Previous match',
+    bracketNextMatch: 'Next match',
+    filterByClub: 'Filter schedule by club',
+    filtersLabel: 'Filters',
   },
   th: {
     appSubtitle: 'กรุณาตรวจสอบความถูกต้องจากเว็บไซต์ BAT/BWF อีกครั้ง',
@@ -1315,6 +1327,14 @@ const dict: Record<Lang, Record<TKey, string>> = {
     newsOk: 'ตกลง',
     newsMore: '+อีก {n}',
     homeBack: 'หน้าแรก',
+    shareView: 'แชร์ลิงก์',
+    shareViewCopied: 'คัดลอกแล้ว!',
+    categoryAll: 'ทั้งหมด',
+    bracketFitWidth: 'พอดีจอ',
+    bracketPrevMatch: 'คู่ก่อนหน้า',
+    bracketNextMatch: 'คู่ถัดไป',
+    filterByClub: 'กรองตารางตามสโมสร',
+    filtersLabel: 'ตัวกรอง',
   },
 }
 
