@@ -10,6 +10,8 @@ import {
 } from '@/lib/announcements'
 import { track } from '@/lib/analytics'
 import { PUB_TITLES, shortDate } from '@/lib/push/text'
+import { useLanguage } from '@/lib/LanguageContext'
+import type { Lang } from '@/lib/i18n'
 
 // Two pop-ups, shown one after the other, each once per visitor:
 //
@@ -69,10 +71,10 @@ function parseNews(data: unknown): Item | null {
 const newsIds = (item: Extract<Item, { kind: 'news' }>) =>
   [...item.tournaments.map((t) => t.id), ...item.updates.map((u) => u.id)]
 
-function itemList(u: Update): string {
-  const shown = u.items.slice(0, ITEMS_SHOWN).map((i) => (u.kind === 'schedule' ? shortDate(i, 'th') : i))
+function itemList(u: Update, lang: Lang, moreTpl: string): string {
+  const shown = u.items.slice(0, ITEMS_SHOWN).map((i) => (u.kind === 'schedule' ? shortDate(i, lang) : i))
   const rest = u.items.length - shown.length
-  return shown.join(', ') + (rest > 0 ? ` +อีก ${rest}` : '')
+  return shown.join(', ') + (rest > 0 ? ` ${moreTpl.replace('{n}', String(rest))}` : '')
 }
 
 const linkFor = (id: string, name: string) =>
@@ -88,6 +90,7 @@ const okClass = 'px-5 py-2 rounded-md bg-[var(--accent,#2563eb)] text-white font
 
 export default function AnnouncementPopup() {
   const pathname = usePathname()
+  const { lang, t } = useLanguage()
   const [queue, setQueue] = useState<Item[]>([])
   const okRef = useRef<HTMLButtonElement | null>(null)
 
@@ -137,7 +140,7 @@ export default function AnnouncementPopup() {
   }, [shown, close])
 
   useEffect(() => {
-    if (!shown) return
+    if (!shown || shown.kind !== 'owner') return
     const id = window.setTimeout(() => okRef.current?.focus(), 0)
     return () => window.clearTimeout(id)
   }, [shown])
@@ -164,61 +167,70 @@ export default function AnnouncementPopup() {
   const ids = newsIds(shown)
   const brackets = shown.updates.filter((u) => u.kind === 'bracket')
   const schedules = shown.updates.filter((u) => u.kind === 'schedule')
+  const moreTpl = t('newsMore')
   const sections: Array<{ key: string; icon: string; title: string; rows: Array<{ key: string; id: string; name: string; detail?: string }> }> = [
     {
-      key: 'tournament', icon: '🏸', title: PUB_TITLES.tournament.th,
-      rows: shown.tournaments.map((t) => ({ key: t.id, id: t.id, name: t.name })),
+      key: 'tournament', icon: '🏸', title: PUB_TITLES.tournament[lang],
+      rows: shown.tournaments.map((tn) => ({ key: tn.id, id: tn.id, name: tn.name })),
     },
     {
-      key: 'bracket', icon: '📋', title: PUB_TITLES.bracket.th,
-      rows: brackets.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u) })),
+      key: 'bracket', icon: '📋', title: PUB_TITLES.bracket[lang],
+      rows: brackets.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u, lang, moreTpl) })),
     },
     {
-      key: 'schedule', icon: '📅', title: PUB_TITLES.schedule.th,
-      rows: schedules.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u) })),
+      key: 'schedule', icon: '📅', title: PUB_TITLES.schedule[lang],
+      rows: schedules.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u, lang, moreTpl) })),
     },
   ].filter((s) => s.rows.length > 0)
-  const label = sections.length === 1 ? sections[0].title : 'ข่าวการแข่งขัน'
+  const label = sections.length === 1 ? sections[0].title : t('newsTitle')
 
   return (
-    <div className="pm-overlay" onClick={close}>
-      <div className="pm-modal" role="dialog" aria-modal="true" aria-label={label} lang="th"
-        onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
-        <button className="pm-close" onClick={close} aria-label="ปิด">✕</button>
-        <div className="pt-2 pb-1 space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-          {sections.map((s) => (
-            <section key={s.key}>
-              <h2 className="font-semibold text-[length:calc(15px*var(--text-scale))] text-[var(--fg)] mb-2 pr-6">
-                {s.icon} {s.title}
-              </h2>
-              <ul className="space-y-2">
-                {s.rows.map((r) => (
-                  <li key={r.key} className={`flex items-center justify-between gap-3 ${textSize} text-[var(--fg)]`}>
-                    <div className="min-w-0">
-                      <div className="leading-snug">{r.name}</div>
-                      {r.detail && (
-                        <div className="leading-snug text-[length:calc(12px*var(--text-scale))] text-[var(--muted,#6b7280)]">
-                          {r.detail}
-                        </div>
-                      )}
-                    </div>
-                    <a
-                      href={linkFor(r.id, r.name)}
-                      onClick={() => open(r.id, ids)}
-                      className="shrink-0 px-3 py-1 rounded-md border border-[var(--accent,#2563eb)] text-[var(--accent,#2563eb)] font-semibold text-[length:calc(12px*var(--text-scale))] hover:opacity-80"
-                    >
-                      เปิดดู
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-        <div className="flex justify-end mt-4">
-          <button ref={okRef} type="button" onClick={close} className={okClass}>ตกลง</button>
-        </div>
+    <aside
+      role="region"
+      aria-label={label}
+      lang={lang}
+      className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[400px] z-[65] rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] shadow-xl p-4"
+    >
+      <button
+        type="button"
+        className="pm-close"
+        onClick={close}
+        aria-label={t('close')}
+        style={{ top: 8, right: 10, padding: 4 }}
+      >✕</button>
+      <div className="pt-1 pb-1 space-y-3 max-h-[50vh] overflow-y-auto pr-7">
+        {sections.map((s) => (
+          <section key={s.key}>
+            <h2 className="font-semibold text-[length:calc(14px*var(--text-scale))] text-[var(--fg)] mb-1.5 pr-6">
+              {s.icon} {s.title}
+            </h2>
+            <ul className="space-y-2">
+              {s.rows.map((r) => (
+                <li key={r.key} className={`flex items-center justify-between gap-3 ${textSize} text-[var(--fg)]`}>
+                  <div className="min-w-0">
+                    <div className="leading-snug">{r.name}</div>
+                    {r.detail && (
+                      <div className="leading-snug text-[length:calc(12px*var(--text-scale))] text-[var(--muted,#6b7280)]">
+                        {r.detail}
+                      </div>
+                    )}
+                  </div>
+                  <a
+                    href={linkFor(r.id, r.name)}
+                    onClick={() => open(r.id, ids)}
+                    className="shrink-0 px-2.5 py-1 rounded-md border border-[var(--brand,#2563eb)] text-[var(--brand-fg,#2563eb)] font-semibold text-[length:calc(12px*var(--text-scale))] hover:opacity-80"
+                  >
+                    {t('newsOpen')}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
-    </div>
+      <div className="flex justify-end mt-3">
+        <button ref={okRef} type="button" onClick={close} className={okClass}>{t('newsOk')}</button>
+      </div>
+    </aside>
   )
 }

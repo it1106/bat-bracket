@@ -7,13 +7,55 @@
 // can sit in a narrow column. The court and the queue position live in the
 // same fields for both, so everything here reads the data, not the provider.
 
-/** A readable day and time. A timestamp becomes "DD/MM/YY HH:MM"; anything
- *  else — BAT's own label — is already readable and passes through. */
-export function formatMatchTime(raw: string): string {
-  const m = raw.match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+import type { Lang } from '@/lib/i18n'
+
+const THAI_WEEKDAYS: Record<string, string> = {
+  'อา.': 'Sun',
+  'จ.': 'Mon',
+  'อ.': 'Tue',
+  'พ.': 'Wed',
+  'พฤ.': 'Thu',
+  'ศ.': 'Fri',
+  'ส.': 'Sat',
+}
+
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A readable day and time. An ISO timestamp becomes "DD/MM/YY HH:MM";
+ *  BAT's Thai/Buddhist-Era label ("ศ. 15/5/2569 10:30") is localized to
+ *  English weekday + CE year when lang === 'en' and kept as-is for Thai. */
+export function formatMatchTime(raw: string, lang?: Lang): string {
+  const iso = raw.match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+  if (iso) {
+    const [, yyyy, mm, dd, hh, mi] = iso
+    return `${dd}/${mm}/${yyyy.slice(2)} ${hh}:${mi}`
+  }
+  if (lang === 'en') {
+    const bat = raw.trim().match(/^(อา\.|จ\.|อ\.|พ\.|พฤ\.|ศ\.|ส\.)\s+(\d{1,2})\/(\d{1,2})\/(\d{4})(.*)$/)
+    if (bat) {
+      const [, wd, dd, mm, yyyyStr, rest] = bat
+      const yearNum = Number(yyyyStr)
+      const ceYear = yearNum >= 2400 ? yearNum - 543 : yearNum
+      return `${THAI_WEEKDAYS[wd] ?? wd} ${dd}/${mm}/${ceYear}${rest}`
+    }
+  }
+  return raw
+}
+
+/** Format a ranking publish date (e.g. BAT "1/12/2569" or BWF "12/1/2026")
+ *  consistently for the active UI language. */
+export function formatPublishDate(raw: string, lang: Lang): string {
+  if (lang !== 'en') return raw
+  const m = raw.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (!m) return raw
-  const [, yyyy, mm, dd, hh, mi] = m
-  return `${dd}/${mm}/${yyyy.slice(2)} ${hh}:${mi}`
+  const d = Number(m[1])
+  const mo = Number(m[2])
+  const y = Number(m[3])
+  // BAT dates use d/m/BE (year >= 2400). Convert to readable CE date in EN mode.
+  if (y >= 2400 && mo >= 1 && mo <= 12) {
+    return `${d} ${MONTHS_EN[mo - 1]} ${y - 543}`
+  }
+  return raw
 }
 
 type Scheduled = { court?: string; sequenceLabel?: string }

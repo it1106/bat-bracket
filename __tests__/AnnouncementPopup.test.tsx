@@ -157,35 +157,37 @@ describe('AnnouncementPopup — new tournaments', () => {
     ) as unknown as typeof fetch
   }
 
-  it('lists every unseen new tournament in one pop-up with a link to open each', async () => {
+  it('lists every unseen new tournament in a non-blocking banner with a link to open each', async () => {
     serveBoth(null, [A, B])
     render(<AnnouncementPopup />)
     expect(await screen.findByText('Alpha Open 2026')).toBeInTheDocument()
     expect(screen.getByText('Beta Cup 2026')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'ทัวร์นาเมนต์ใหม่' })).toBeInTheDocument()
-    const links = screen.getAllByRole('link', { name: 'เปิดดู' })
+    expect(screen.getByRole('region', { name: 'New tournament' })).toBeInTheDocument()
+    expect(document.querySelector('.pm-overlay')).toBeNull()
+    const links = screen.getAllByRole('link', { name: 'Open' })
     expect(links[0]).toHaveAttribute('href', '/?tournament=AAAA&name=Alpha%20Open%202026')
   })
 
-  it('is in Thai even when the site is switched to English', async () => {
-    localStorage.setItem('batbracket.lang', 'en')
+  it('respects Thai language when the site is switched to Thai', async () => {
+    localStorage.setItem('batbracket.lang', 'th')
     serveBoth(null, [A])
     render(<AnnouncementPopup />)
-    expect(await screen.findByRole('dialog', { name: 'ทัวร์นาเมนต์ใหม่' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'ทัวร์นาเมนต์ใหม่' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ตกลง' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ปิด' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'เปิดดู' })).toBeInTheDocument()
   })
 
-  it('remembers the tournaments on OK and leaves out ones already seen', async () => {
+  it('remembers the tournaments on Dismiss and leaves out ones already seen', async () => {
     localStorage.setItem('batbracket.newTournamentsSeen', JSON.stringify(['BBBB']))
     serveBoth(null, [A, B])
     render(<AnnouncementPopup />)
     await screen.findByText('Alpha Open 2026')
     expect(screen.queryByText('Beta Cup 2026')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'ตกลง' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(JSON.parse(localStorage.getItem('batbracket.newTournamentsSeen')!)).toEqual(['BBBB', 'AAAA'])
     expect(track).toHaveBeenCalledWith('new_tournament_popup_dismissed', { ids: ['AAAA'] })
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
   it('shows nothing when every new tournament has been seen', async () => {
@@ -193,7 +195,7 @@ describe('AnnouncementPopup — new tournaments', () => {
     serveBoth(null, [A])
     render(<AnnouncementPopup />)
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
   it("shows the owner's announcement first, then the new tournaments", async () => {
@@ -204,16 +206,16 @@ describe('AnnouncementPopup — new tournaments', () => {
     fireEvent.click(screen.getByRole('button', { name: /ok/i }))
     expect(localStorage.getItem('batbracket.announcementSeen')).toBe('own')
     expect(await screen.findByText('Alpha Open 2026')).toBeInTheDocument()
-    // Closing the tournament pop-up leaves the owner's announcement remembered as-is.
+    // Closing the tournament banner leaves the owner's announcement remembered as-is.
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(localStorage.getItem('batbracket.announcementSeen')).toBe('own')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
   it('marks them seen when one is opened', async () => {
     serveBoth(null, [A, B])
     render(<AnnouncementPopup />)
-    const links = await screen.findAllByRole('link', { name: 'เปิดดู' })
+    const links = await screen.findAllByRole('link', { name: 'Open' })
     links[1].addEventListener('click', (e) => e.preventDefault())
     fireEvent.click(links[1])
     expect(JSON.parse(localStorage.getItem('batbracket.newTournamentsSeen')!)).toEqual(['AAAA', 'BBBB'])
@@ -224,7 +226,7 @@ describe('AnnouncementPopup — new tournaments', () => {
     serveBoth(null, [null, { id: 1, name: 'x' }, { id: 'CCCC', name: '' }, 'junk'])
     render(<AnnouncementPopup />)
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 
   const DRAWS = {
@@ -236,29 +238,40 @@ describe('AnnouncementPopup — new tournaments', () => {
     items: ['2026-11-20', '2026-11-21'],
   }
 
-  it('lists published draws and schedules in Thai, with a link to each tournament', async () => {
+  it('lists published draws and schedules in active language (EN), with a link to each tournament', async () => {
     serveBoth(null, [], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
-    expect(await screen.findByText('📋 สายการแข่งขันออกแล้ว')).toBeInTheDocument()
-    expect(screen.getByText('📅 เวลาแข่งออกแล้ว')).toBeInTheDocument()
-    expect(screen.getByText('MS U15, WS U15, MD U15, WD U15 +อีก 2')).toBeInTheDocument()
-    expect(screen.getByText('20 พ.ย., 21 พ.ย.')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'ข่าวการแข่งขัน' })).toBeInTheDocument()
-    const links = screen.getAllByRole('link', { name: 'เปิดดู' })
+    expect(await screen.findByText('📋 Draws are out')).toBeInTheDocument()
+    expect(screen.getByText('📅 Schedule published')).toBeInTheDocument()
+    expect(screen.getByText('MS U15, WS U15, MD U15, WD U15 +2 more')).toBeInTheDocument()
+    expect(screen.getByText('20 Nov, 21 Nov')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Tournament News' })).toBeInTheDocument()
+    const links = screen.getAllByRole('link', { name: 'Open' })
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       '/?tournament=AAAA&name=Alpha%20Open%202026',
       '/?tournament=BBBB&name=Beta%20Cup%202026',
     ])
   })
 
+  it('lists published draws and schedules in Thai when language is TH', async () => {
+    localStorage.setItem('batbracket.lang', 'th')
+    serveBoth(null, [], [DRAWS, SCHEDULE])
+    render(<AnnouncementPopup />)
+    expect(await screen.findByText('📋 สายการแข่งขันออกแล้ว')).toBeInTheDocument()
+    expect(screen.getByText('📅 เวลาแข่งออกแล้ว')).toBeInTheDocument()
+    expect(screen.getByText('MS U15, WS U15, MD U15, WD U15 +อีก 2')).toBeInTheDocument()
+    expect(screen.getByText('20 พ.ย., 21 พ.ย.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'ข่าวการแข่งขัน' })).toBeInTheDocument()
+  })
+
   it('puts new tournaments, draws and schedules in one card and remembers all of them', async () => {
     serveBoth({ id: 'own', text: 'owner' }, [A], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
     fireEvent.click(await screen.findByRole('button', { name: /ok/i }))
-    expect(await screen.findByText('🏸 ทัวร์นาเมนต์ใหม่')).toBeInTheDocument()
-    expect(screen.getByText('📋 สายการแข่งขันออกแล้ว')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'ตกลง' }))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByText('🏸 New tournament')).toBeInTheDocument()
+    expect(screen.getByText('📋 Draws are out')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     expect(JSON.parse(localStorage.getItem('batbracket.newTournamentsSeen')!)).toEqual(['AAAA', DRAWS.id, SCHEDULE.id])
   })
 
@@ -266,15 +279,15 @@ describe('AnnouncementPopup — new tournaments', () => {
     localStorage.setItem('batbracket.newTournamentsSeen', JSON.stringify([DRAWS.id]))
     serveBoth(null, [], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
-    expect(await screen.findByText('📅 เวลาแข่งออกแล้ว')).toBeInTheDocument()
-    expect(screen.queryByText('📋 สายการแข่งขันออกแล้ว')).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'เวลาแข่งออกแล้ว' })).toBeInTheDocument()
+    expect(await screen.findByText('📅 Schedule published')).toBeInTheDocument()
+    expect(screen.queryByText('📋 Draws are out')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Schedule published' })).toBeInTheDocument()
   })
 
   it('ignores malformed updates', async () => {
     serveBoth(null, [], [{ ...DRAWS, kind: 'other' }, { ...SCHEDULE, items: [] }, { ...DRAWS, items: [1] }, null])
     render(<AnnouncementPopup />)
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 })

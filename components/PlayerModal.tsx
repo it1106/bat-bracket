@@ -116,7 +116,20 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
         <button className="pm-close" onClick={onClose} aria-label={t('close')}>✕</button>
 
         {loading && (
-          <div className="pm-loading">{t('loadingPlayer')}</div>
+          <div className="pm-skeleton" role="status" aria-busy="true">
+            <span className="sr-only">{t('loadingPlayer')}</span>
+            <div className="pm-skel-line pm-skel-title" />
+            <div className="pm-skel-line pm-skel-sub" />
+            <div className="pm-skel-banner" />
+            <div className="pm-skel-cells">
+              <div className="pm-skel-cell" />
+              <div className="pm-skel-cell" />
+              <div className="pm-skel-cell" />
+            </div>
+            <div className="pm-skel-row" />
+            <div className="pm-skel-row" />
+            <div className="pm-skel-row" />
+          </div>
         )}
 
         {!loading && profile && (
@@ -297,7 +310,7 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
                         {m.team1.length ? m.team1.map((p, pi) => renderName(p, pi, 1)) : m.winner !== null ? <div className="pm-bye">{t('bye')}</div> : null}
                       </div>
                       <div className="pm-match-score pm-d">
-                        {m.walkover ? <span className="wo-pill">{t('walkover')}</span> : toPlay ? formatMatchTime(m.scheduledTime!) : scoreStr(m, scoreTr)}
+                        {m.walkover ? <span className="wo-pill">{t('walkover')}</span> : toPlay ? formatMatchTime(m.scheduledTime!, lang) : scoreStr(m, scoreTr)}
                         {m.retired && m.scores.length > 0 && <span className="wo-pill">{t('retired')}</span>}
                       </div>
                       <div className={`pm-match-team pm-d${m.winner === 2 ? ' winner' : ''}`}>
@@ -327,7 +340,7 @@ export default function PlayerModal({ profile, loading, onClose, onH2HClick, onP
                       </div>
                       {toPlay && (
                         <div className="pm-board-scheduled pm-m">
-                          <span>{formatMatchTime(m.scheduledTime!)}</span>
+                          <span>{formatMatchTime(m.scheduledTime!, lang)}</span>
                           {whereHtml}
                         </div>
                       )}

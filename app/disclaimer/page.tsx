@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import DisclaimerCard from '@/components/DisclaimerCard'
+import SubpageHeader from '@/components/SubpageHeader'
 import { DISCLAIMER_METADATA_TITLE } from '@/lib/disclaimer'
 
 // A real route rather than a modal-only notice, so the disclaimer has a URL
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function DisclaimerPage() {
   return (
     <div className="lb-page">
-      <Link href="/" className="pp-back">← Home</Link>
+      <SubpageHeader />
       <DisclaimerCard />
     </div>
   )

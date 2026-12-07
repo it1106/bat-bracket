@@ -7,6 +7,8 @@ import { track } from '@/lib/analytics'
 import { weekKeyFromPublishDate } from '@/lib/ranking/player-view'
 import { getRankingConfig } from '@/lib/ranking/config'
 import PointsTableReference from './PointsTableReference'
+import SubpageHeader from './SubpageHeader'
+import { formatPublishDate } from '@/lib/upcoming-match'
 import type { Leaderboards, LeaderboardCategory, ProviderTag } from '@/lib/types'
 import type { TKey } from '@/lib/i18n'
 
@@ -113,7 +115,7 @@ function rankingOverviewHref(provider: 'bat' | 'bwf', rankingId: string): string
 }
 
 export default function LeaderboardsView({ leaderboards, rankingPublishDates, rankingIds, initialProvider, projectedReady }: Props) {
-  const { t } = useLanguage()
+  const { lang, t } = useLanguage()
   const router = useRouter()
   const defaultProvider =
     initialProvider && leaderboards.some((l) => l.provider === initialProvider)
@@ -246,7 +248,7 @@ export default function LeaderboardsView({ leaderboards, rankingPublishDates, ra
   if (!lb || lb.boards.length === 0) {
     return (
       <div className="lb-page">
-        <Link href="/" className="pp-back">← Home</Link>
+        <SubpageHeader />
         <div className="lb-hdr"><h1>🏆 {t('leaderboards')}</h1></div>
         <div className="lb-empty">No leaderboards yet — add a completed tournament to get started.</div>
       </div>
@@ -276,7 +278,7 @@ export default function LeaderboardsView({ leaderboards, rankingPublishDates, ra
 
   return (
     <div className="lb-page">
-      <Link href="/" className="pp-back">← Home</Link>
+      <SubpageHeader />
       <div className="lb-hdr">
         <h1>🏆 {t('leaderboards')}</h1>
         {!multiProvider && (
@@ -340,7 +342,7 @@ export default function LeaderboardsView({ leaderboards, rankingPublishDates, ra
       </div>
       {!pointsActive && effectiveActive === 'ranking' && activeRankingPublishDate && (
         <div className="lb-sub lb-ranking-asof">
-          {t('lbRankingAsOf')} {activeRankingPublishDate}{rankingWeekKey && ` (${rankingWeekKey})`}
+          {t('lbRankingAsOf')} {formatPublishDate(activeRankingPublishDate, lang)}{rankingWeekKey && ` (${rankingWeekKey})`}
           {(activeProvider === 'bat' || activeProvider === 'bwf') && rankingIds?.[activeProvider] && (
             <a
               className="lb-ranking-src"

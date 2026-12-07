@@ -82,7 +82,19 @@ export default function H2HModal({ data, loading, onClose }: Props) {
       <div className="pm-modal h2h-modal" onClick={(e) => e.stopPropagation()}>
         <button className="pm-close" onClick={onClose} aria-label={t('close')}>✕</button>
 
-        {loading && <div className="pm-loading">{t('loadingH2H')}</div>}
+        {loading && (
+          <div className="pm-skeleton" role="status" aria-busy="true">
+            <span className="sr-only">{t('loadingH2H')}</span>
+            <div className="pm-skel-h2h-hdr">
+              <div className="pm-skel-line pm-skel-sub" />
+              <div className="pm-skel-line pm-skel-sub" />
+            </div>
+            <div className="pm-skel-h2h-score" />
+            <div className="pm-skel-row" />
+            <div className="pm-skel-row" />
+            <div className="pm-skel-row" />
+          </div>
+        )}
 
         {!loading && data && (
           <>

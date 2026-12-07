@@ -37,6 +37,9 @@ interface Props {
   onOpenMatchDetail?: (detail: MatchDetail, anchor: MatchAnchor, match: MatchEntry) => void
   playerQuery: string
   excludeCompleted?: boolean
+  onExcludeCompletedChange?: (next: boolean) => void
+  highlightResults?: boolean
+  onHighlightResultsChange?: (next: boolean) => void
   highlightMatches?: boolean
   showJumpToNext?: boolean
   onEventClick?: (drawNum: string, round: string) => void
@@ -211,7 +214,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -961,26 +964,56 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         </div>
       )}
 
-      {selectedDay !== 'stats' && !loading && venues.length > 1 && (
-        <div className="ms-venue-filter">
-          <label className="ms-venue-label" htmlFor={venueSelectId}>{t('venue')}</label>
-          <select
-            id={venueSelectId}
-            className="ms-venue-select"
-            value={activeVenue}
-            onChange={(e) => {
-              setSelectedVenue(e.target.value)
-              track('schedule_venue_filtered', {
-                tournament_id: tournamentId,
-                venue: e.target.value === ALL_VENUES ? 'all' : e.target.value,
-              })
-            }}
-          >
-            <option value={ALL_VENUES}>{t('allVenues')}</option>
-            {venues.map((v) => (
-              <option key={v} value={v}>{v}</option>
-            ))}
-          </select>
+      {selectedDay !== 'stats' && !loading && (venues.length > 1 || onHighlightResultsChange || onExcludeCompletedChange) && (
+        <div className="ms-toolbar">
+          {venues.length > 1 && (
+            <div className="ms-venue-filter" style={{ marginBottom: 0 }}>
+              <label className="ms-venue-label" htmlFor={venueSelectId}>{t('venue')}</label>
+              <select
+                id={venueSelectId}
+                className="ms-venue-select"
+                value={activeVenue}
+                onChange={(e) => {
+                  setSelectedVenue(e.target.value)
+                  track('schedule_venue_filtered', {
+                    tournament_id: tournamentId,
+                    venue: e.target.value === ALL_VENUES ? 'all' : e.target.value,
+                  })
+                }}
+              >
+                <option value={ALL_VENUES}>{t('allVenues')}</option>
+                {venues.map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {(onHighlightResultsChange || onExcludeCompletedChange) && (
+            <div className="ms-toolbar-toggles">
+              {onHighlightResultsChange && (
+                <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={highlightResults}
+                    onChange={(e) => onHighlightResultsChange(e.target.checked)}
+                    className="accent-yellow-400"
+                  />
+                  {t('highlight')}
+                </label>
+              )}
+              {onExcludeCompletedChange && (
+                <label className="flex items-center gap-1.5 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={excludeCompleted}
+                    onChange={(e) => onExcludeCompletedChange(e.target.checked)}
+                    className="accent-yellow-400"
+                  />
+                  {t('excludeCompleted')}
+                </label>
+              )}
+            </div>
+          )}
         </div>
       )}
 

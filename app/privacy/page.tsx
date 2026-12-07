@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import PrivacyCard from '@/components/PrivacyCard'
+import SubpageHeader from '@/components/SubpageHeader'
 import { PRIVACY_METADATA_TITLE } from '@/lib/privacy'
 
 // What the site records about its visitors. A real route so it has a URL that
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <div className="lb-page">
-      <Link href="/" className="pp-back">← Home</Link>
+      <SubpageHeader />
       <PrivacyCard />
     </div>
   )

@@ -453,6 +453,11 @@ export type TKey =
   | 'lbMatchesLast90' | 'lbTournamentsEntered'
   | 'min20' | 'min10' | 'min5' | 'min20Timed'
   | 'lbMostTitlesHelp' | 'lbMostWinsHelp' | 'lbHighestWinPctHelp' | 'lbMostCourtTimeHelp'
+  | 'landingHeroTitle' | 'landingHeroSub' | 'landingActiveSection' | 'landingRecentSection'
+  | 'landingNoActive' | 'landingBrowseOlder' | 'landingOpenLeaderboards'
+  | 'displaySettings' | 'themeLabel' | 'textSizeLabel' | 'languageLabel'
+  | 'searchHelpLabel' | 'searchHelpTryExamples'
+  | 'newsTitle' | 'newsOpen' | 'newsOk' | 'newsMore' | 'homeBack'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
   | 'lbThreeSetterWinsHelp' | 'lbComebackWinsHelp' | 'lbDeciderRecordHelp' | 'lb3GamersHelp'
@@ -866,6 +871,24 @@ const dict: Record<Lang, Record<TKey, string>> = {
     lb3GamersHelp: 'Share of matches that went the full three games, out of all matches played.',
     lbMatchesLast90Help: 'Matches played in the last 90 days.',
     lbTournamentsEnteredHelp: 'Number of distinct tournaments entered.',
+    landingHeroTitle: 'Live Badminton Scoreboard & Brackets',
+    landingHeroSub: 'Follow live scores, schedules, draws, and player stats for BAT and BWF Asia Jr. tournaments.',
+    landingActiveSection: 'Active & Upcoming Tournaments',
+    landingRecentSection: 'Recent Tournaments',
+    landingNoActive: 'No active tournaments right now. Browse recent events below or pick any tournament from the selector above.',
+    landingBrowseOlder: 'Browse older tournaments',
+    landingOpenLeaderboards: 'View Leaderboards',
+    displaySettings: 'Display',
+    themeLabel: 'Theme',
+    textSizeLabel: 'Text size',
+    languageLabel: 'Language',
+    searchHelpLabel: 'Search syntax help',
+    searchHelpTryExamples: 'Try an example:',
+    newsTitle: 'Tournament News',
+    newsOpen: 'Open',
+    newsOk: 'Dismiss',
+    newsMore: '+{n} more',
+    homeBack: 'Home',
   },
   th: {
     appSubtitle: 'กรุณาตรวจสอบความถูกต้องจากเว็บไซต์ BAT/BWF อีกครั้ง',
@@ -1274,6 +1297,24 @@ const dict: Record<Lang, Record<TKey, string>> = {
     lb3GamersHelp: 'สัดส่วนแมตช์ที่เล่นครบ 3 เกม เทียบกับแมตช์ทั้งหมดที่ลงแข่ง',
     lbMatchesLast90Help: 'จำนวนแมตช์ที่ลงแข่งใน 90 วันที่ผ่านมา',
     lbTournamentsEnteredHelp: 'จำนวนทัวร์นาเมนต์ที่เข้าร่วม (ไม่ซ้ำ)',
+    landingHeroTitle: 'สกอร์บอร์ดและสายการแข่งขันแบดมินตัน',
+    landingHeroSub: 'ติดตามผลสด ตารางแข่ง สายการแข่งขัน และสถิตินักกีฬา รายการ BAT และ BWF Asia Jr.',
+    landingActiveSection: 'รายการที่กำลังแข่งและเร็วๆ นี้',
+    landingRecentSection: 'รายการล่าสุดที่ผ่านมา',
+    landingNoActive: 'ยังไม่มีรายการแข่งขันในขณะนี้ เลือกดูรายการล่าสุดด้านล่างหรือจากเมนูด้านบน',
+    landingBrowseOlder: 'ดูรายการเก่ากว่านี้',
+    landingOpenLeaderboards: 'ดูตารางอันดับ',
+    displaySettings: 'การแสดงผล',
+    themeLabel: 'ธีม',
+    textSizeLabel: 'ขนาดตัวอักษร',
+    languageLabel: 'ภาษา',
+    searchHelpLabel: 'วิธีค้นหา',
+    searchHelpTryExamples: 'ลองตัวอย่าง:',
+    newsTitle: 'ข่าวการแข่งขัน',
+    newsOpen: 'เปิดดู',
+    newsOk: 'ตกลง',
+    newsMore: '+อีก {n}',
+    homeBack: 'หน้าแรก',
   },
 }
 

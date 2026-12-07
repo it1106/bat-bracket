@@ -26,8 +26,10 @@ import StaleCacheBanner from '@/components/StaleCacheBanner'
 import { noteBatDownSince } from '@/lib/batDownSince'
 import DiskCacheBadge from '@/components/DiskCacheBadge'
 import OnlinePill from '@/components/OnlinePill'
-import TextSizeButton from '@/components/TextSizeButton'
+import DisplaySettingsMenu from '@/components/DisplaySettingsMenu'
+import TournamentLanding from '@/components/TournamentLanding'
 import AlertBell from '@/components/AlertBell'
+import { buildUrlSearch, parseUrlState } from '@/lib/urlState'
 import {
   getAlerts,
   dismissAlerts,
@@ -164,7 +166,7 @@ function prefetchFutureDayHasMatches(
 type ViewMode = 'overview' | 'bracket' | ScheduleView
 
 export default function Home() {
-  const { lang, toggleLang, t } = useLanguage()
+  const { lang, t } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const [tournaments, setTournaments] = useState<TournamentInfo[]>([])
   const [draws, setDraws] = useState<DrawInfo[]>([])
@@ -248,6 +250,11 @@ export default function Home() {
   const h2hRequestRef = useRef(0)
   const pendingJumpRef = useRef<{ tournamentId: string; drawNum: string; roundName: string } | null>(null)
   const autoSelectedTournamentRef = useRef(false)
+  const urlSyncReadyRef = useRef(false)
+  const pendingUrlDrawRef = useRef('')
+  const playerCacheRef = useRef<Map<string, { data: PlayerProfile; at: number }>>(new Map())
+  const h2hCacheRef = useRef<Map<string, { data: H2HData; at: number }>>(new Map())
+  const searchHelpRef = useRef<HTMLSpanElement>(null)
   const [headerVisible, setHeaderVisible] = useState(true)
   const [searchHelpOpen, setSearchHelpOpen] = useState(false)
   const [alerts, setAlerts] = useState<AlertItem[]>([])
@@ -590,7 +597,7 @@ export default function Home() {
   }, [])
 
   // Load draws + matches when tournament changes
-  const handleTournamentChange = useCallback(async (id: string, returnDay?: string) => {
+  const handleTournamentChange = useCallback(async (id: string, returnDay?: string, initialView?: ViewMode) => {
     // Everything asked for the tournament being left is now out of date: its
     // own load, the day on screen and the open bracket. (The two panels cover
     // the page, so the tournament cannot be changed from under them.)
@@ -623,7 +630,7 @@ export default function Home() {
     // will repopulate them from headers.
     setStaleCache(false)
     setDiskCache(false)
-    setViewMode('matches')
+    setViewMode(initialView ?? 'matches')
     // A load left behind no longer ends its own loading state (see current()
     // below), so it is ended here — for the case of no tournament at all,
     // which starts no load of its own to end it.
@@ -950,6 +957,18 @@ export default function Home() {
     if (!selectedTournament) return
     const request = ++playerRequestRef.current
     const current = () => request === playerRequestRef.current
+    const cacheKey = `${selectedTournament}:${playerId}`
+    const cached = playerCacheRef.current.get(cacheKey)
+    if (cached && Date.now() - cached.at < 120_000) {
+      setModalProfile(cached.data)
+      setModalLoading(false)
+      track('player_profile_viewed', {
+        player_id: playerId,
+        player_name: cached.data.name,
+        tournament_id: selectedTournament,
+      })
+      return
+    }
     setModalProfile(null)
     setModalLoading(true)
     try {
@@ -958,6 +977,7 @@ export default function Home() {
       // Another player was clicked, or the panel closed, while this loaded.
       if (!current()) return
       if (!isApiError(data)) {
+        playerCacheRef.current.set(cacheKey, { data, at: Date.now() })
         setModalProfile(data)
         track('player_profile_viewed', {
           player_id: playerId,
@@ -993,6 +1013,12 @@ export default function Home() {
     })
     const request = ++h2hRequestRef.current
     const current = () => request === h2hRequestRef.current
+    const cached = h2hCacheRef.current.get(h2hUrl)
+    if (cached && Date.now() - cached.at < 120_000) {
+      setH2hData(cached.data)
+      setH2hLoading(false)
+      return
+    }
     setH2hData(null)
     setH2hLoading(true)
     try {
@@ -1000,7 +1026,10 @@ export default function Home() {
       const data = await safeJson(res) as H2HData | ApiError
       // Another head-to-head was asked for, or the panel closed, meanwhile.
       if (!current()) return
-      if (!isApiError(data)) setH2hData(data)
+      if (!isApiError(data)) {
+        h2hCacheRef.current.set(h2hUrl, { data, at: Date.now() })
+        setH2hData(data)
+      }
     } catch {}
     finally { if (current()) setH2hLoading(false) }
   }, [selectedTournament, tournaments])
@@ -1114,50 +1143,113 @@ export default function Home() {
       pendingBack.current = false
       if (window.location.pathname !== '/') return
       const entry = readScoreboardEntry(event.state)
-      if (entry) restoreScoreboard(entry)
+      if (entry) {
+        restoreScoreboard(entry)
+        return
+      }
+      const next = parseUrlState(window.location.search)
+      setPlayerQuery(next.q)
+      if (next.tournament !== selectedTournament) {
+        if (next.view === 'bracket' && next.draw) pendingUrlDrawRef.current = next.draw
+        void handleTournamentChange(next.tournament, next.day || undefined, next.view)
+      } else {
+        setViewMode(next.view)
+        if (next.day && next.day !== selectedDay) void handleDayChange(next.day)
+        if (next.view === 'bracket' && next.draw && next.draw !== selectedDraw) {
+          void handleDrawChange(next.draw)
+        }
+      }
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [restoreScoreboard])
+  }, [restoreScoreboard, selectedTournament, selectedDay, selectedDraw, handleTournamentChange, handleDayChange, handleDrawChange])
 
   // Pick the initial tournament once the list is known: a `?tournament=` deep
-  // link (e.g. from a player's ranking detail) wins, else restore the last
-  // selection from localStorage.
+  // link wins (preserving view/day/draw/q), else restore scoreboard Back state,
+  // else restore the last selection from localStorage.
   useEffect(() => {
     if (autoSelectedTournamentRef.current) return
     if (loadingTournaments || tournaments.length === 0) return
     autoSelectedTournamentRef.current = true
     if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    const linked = url.searchParams.get('tournament')
-    if (linked) {
-      // Consume the param so a reload or a later dropdown change isn't pulled
-      // back to the linked tournament. Linked ids may be older than the list
-      // (ranking rows span a year), so an unlisted id is opened as-is.
-      const linkedName = url.searchParams.get('name')
-      url.searchParams.delete('tournament')
-      url.searchParams.delete('name')
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-      const match = tournaments.find((t) => t.id.toUpperCase() === linked.toUpperCase())
-      handleTournamentChange(match ? match.id : linked.toUpperCase())
+    const initial = parseUrlState(window.location.search)
+    if (initial.q) setPlayerQuery(initial.q)
+    if (initial.tournament) {
+      const match = tournaments.find((t) => t.id.toUpperCase() === initial.tournament.toUpperCase())
+      if (initial.view === 'bracket' && initial.draw) {
+        pendingUrlDrawRef.current = initial.draw
+      }
+      void handleTournamentChange(match ? match.id : initial.tournament.toUpperCase(), initial.day || undefined, initial.view)
       // handleTournamentChange names an unlisted id after itself; the link
       // carries the real name, so use that instead of a bare GUID.
-      if (!match && linkedName) setTournamentName(linkedName)
+      if (!match && initial.name) setTournamentName(initial.name)
+      urlSyncReadyRef.current = true
       return
     }
     const entry = readScoreboardEntry(window.history.state)
     if (entry) {
       restoreScoreboard(entry)
+      urlSyncReadyRef.current = true
       return
     }
     const saved = localStorage.getItem('selectedTournament')
     if (saved) {
       const match = tournaments.find((t) => t.id === saved)
       if (match) {
-        handleTournamentChange(saved)
+        void handleTournamentChange(saved)
       }
     }
+    urlSyncReadyRef.current = true
   }, [loadingTournaments, tournaments, handleTournamentChange, restoreScoreboard])
+
+  // If the initial URL asked for a specific bracket draw, open it once draws load.
+  useEffect(() => {
+    const wantedDraw = pendingUrlDrawRef.current
+    if (!wantedDraw || loadingDraws || draws.length === 0) return
+    pendingUrlDrawRef.current = ''
+    if (draws.some((d) => d.drawNum === wantedDraw)) {
+      void handleDrawChange(wantedDraw)
+    }
+  }, [draws, loadingDraws, handleDrawChange])
+
+  // Keep the URL query string in sync with the current tournament, view, day,
+  // draw, and search query so any view can be shared or reloaded.
+  useEffect(() => {
+    if (!urlSyncReadyRef.current || typeof window === 'undefined') return
+    if (window.location.pathname !== '/') return
+    const nextSearch = buildUrlSearch({
+      tournament: selectedTournament,
+      view: viewMode,
+      day: selectedDay,
+      draw: selectedDraw,
+      q: playerQuery,
+    })
+    if (nextSearch !== window.location.search) {
+      const nextUrl = window.location.pathname + nextSearch + window.location.hash
+      window.history.replaceState(window.history.state, '', nextUrl)
+    }
+  }, [selectedTournament, viewMode, selectedDay, selectedDraw, playerQuery])
+
+  // Close the Search Help popover on outside click or Escape.
+  useEffect(() => {
+    if (!searchHelpOpen) return
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (searchHelpRef.current && !searchHelpRef.current.contains(e.target as Node)) {
+        setSearchHelpOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSearchHelpOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [searchHelpOpen])
 
   useEffect(() => {
     if (!returnToMatch || restoredRevision.current === returnToMatch.revision) return
@@ -1287,7 +1379,20 @@ export default function Home() {
   // selector. officialUrl is absent for BWF events not yet resolved in the
   // sidecar, so the link only renders when a URL is actually known.
   const selectedTournamentInfo = tournaments.find((tn) => tn.id === selectedTournament)
-  const hasMatchList = viewMode !== 'custom' && viewMode !== 'overview' && !!selectedTournament && selectedDay !== 'stats'
+
+  const switchPrimaryView = (next: 'overview' | 'bracket' | 'matches') => {
+    if (next !== viewMode && typeof window !== 'undefined' && window.location.pathname === '/') {
+      const nextSearch = buildUrlSearch({
+        tournament: selectedTournament,
+        view: next,
+        day: selectedDay,
+        draw: selectedDraw,
+        q: playerQuery,
+      })
+      window.history.pushState(window.history.state, '', window.location.pathname + nextSearch + window.location.hash)
+    }
+    setViewMode(next)
+  }
 
   return (
     <>
@@ -1296,8 +1401,8 @@ export default function Home() {
         className="sticky top-0 z-50 bg-[var(--surface)] border-b border-[var(--border)] shadow-sm transition-transform duration-300"
         style={{ transform: headerVisible ? 'translateY(0)' : 'translateY(-100%)' }}
       >
-        <div className="flex items-end gap-3 px-5 py-2.5 flex-wrap">
-          <div className="flex flex-col whitespace-nowrap mr-2">
+        <div className="flex items-end gap-2.5 px-4 py-2 flex-wrap">
+          <div className="flex flex-col whitespace-nowrap mr-1">
             {/* The logo carries the wordmark and the "Unofficial Scoreboard"
                 tagline as artwork, so it replaces the three appTitle spans —
                 but not the subtitle under it, which is the accuracy notice. */}
@@ -1310,7 +1415,7 @@ export default function Home() {
               title={t('appLogoRefresh')}
               onClick={() => window.location.reload()}
             />
-            <span className="text-[length:calc(12px*var(--text-scale))] text-[var(--muted)]">{t('appSubtitle')}</span>
+            <span className="text-[length:calc(11px*var(--text-scale))] text-[var(--muted)]">{t('appSubtitle')}</span>
           </div>
 
           {/* Tournament selector */}
@@ -1349,6 +1454,10 @@ export default function Home() {
                     try { tournamentSelectRef.current?.showPicker() } catch {}
                   })
                   return
+                }
+                if (e.target.value !== selectedTournament && typeof window !== 'undefined' && window.location.pathname === '/') {
+                  const nextSearch = buildUrlSearch({ tournament: e.target.value, view: 'matches', q: playerQuery })
+                  window.history.pushState(window.history.state, '', window.location.pathname + nextSearch + window.location.hash)
                 }
                 handleTournamentChange(e.target.value)
               }}
@@ -1425,23 +1534,56 @@ export default function Home() {
               <label className={`${lang === 'th' ? 'text-[length:calc(12px*var(--text-scale))]' : 'text-[length:calc(10px*var(--text-scale))]'} font-semibold text-[var(--muted)] uppercase tracking-wide`}>
                 {t('trackLabel')}
               </label>
-              <span className="relative inline-block">
+              <span ref={searchHelpRef} className="relative inline-block">
                 <button
                   type="button"
                   onClick={() => setSearchHelpOpen((o) => !o)}
-                  onMouseEnter={() => setSearchHelpOpen(true)}
-                  onMouseLeave={() => setSearchHelpOpen(false)}
-                  aria-label={t('searchHelp')}
-                  className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-[var(--muted)] text-[length:calc(9px*var(--text-scale))] font-bold text-[var(--muted)] leading-none hover:bg-[var(--border)] hover:text-[var(--fg)] cursor-help"
+                  aria-label={t('searchHelpLabel')}
+                  aria-expanded={searchHelpOpen}
+                  aria-haspopup="true"
+                  className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-[var(--muted)] text-[length:calc(10px*var(--text-scale))] font-bold text-[var(--muted)] leading-none hover:bg-[var(--border)] hover:text-[var(--fg)] cursor-pointer"
                 >?</button>
                 {searchHelpOpen && (
-                  <div className="absolute left-0 top-full mt-1 z-[60] w-[min(320px,calc(100vw-24px))] p-2.5 rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] text-xs leading-relaxed shadow-lg normal-case tracking-normal font-normal">
-                    {t('searchHelp')}
+                  <div
+                    role="dialog"
+                    aria-label={t('searchHelpLabel')}
+                    className="absolute left-0 top-full mt-1.5 z-[70] w-[min(320px,calc(100vw-24px))] p-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] text-xs leading-relaxed shadow-xl normal-case tracking-normal font-normal space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="m-0">{t('searchHelp')}</p>
+                      <button
+                        type="button"
+                        onClick={() => setSearchHelpOpen(false)}
+                        aria-label={t('close')}
+                        className="shrink-0 text-[var(--muted)] hover:text-[var(--fg)] leading-none p-0.5"
+                      >✕</button>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                        {t('searchHelpTryExamples')}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {['MS U17', 'U15 & SF', 'BS, GS'].map((example) => (
+                          <button
+                            key={example}
+                            type="button"
+                            onClick={() => {
+                              setPlayerQuery(example)
+                              setSearchHelpOpen(false)
+                              playerSearchRef.current?.focus()
+                            }}
+                            className="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] text-[11px] font-mono text-[var(--fg)]"
+                          >
+                            {example}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
               </span>
             </div>
-            <div className="flex items-center flex-wrap gap-x-2 gap-y-1">
+            <div className="flex items-center gap-2">
               <PlayerSearchBox
                 ref={playerSearchRef}
                 value={playerQuery}
@@ -1449,46 +1591,19 @@ export default function Home() {
                 candidates={selectedTournament ? searchCandidates : indexNameSuggestions}
                 playerSelected={viewMode === 'matches' && !!exactPlayer}
               />
-              {/* The checkboxes act on a match list, which the stats tab and the
-                  no-tournament state don't have. */}
-              {hasMatchList && (<>
-              <label className="flex items-center gap-1 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={highlightResults}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                    setHighlightResults(next)
-                    try { localStorage.setItem('batbracket.highlightResults', String(next)) } catch {}
-                  }}
-                  className="accent-yellow-400"
-                />
-                {t('highlight')}
-              </label>
-              <label className="flex items-center gap-1 text-xs text-[var(--fg)] whitespace-nowrap cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={excludeCompleted}
-                  onChange={(e) => setExcludeCompleted(e.target.checked)}
-                  className="accent-yellow-400"
-                />
-                {t('excludeCompleted')}
-              </label>
-              </>)}
             </div>
           </div>
 
-          {/* Right-side controls: export (bracket only) + language toggle. Wraps
-              on phones, where the bracket's Export button pushed the row
-              past the screen edge. */}
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {/* Right-side controls: compact single-row cluster on desktop,
+              with DisplaySettingsMenu consolidating theme, text size, and language. */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
             <OnlinePill />
             <DiskCacheBadge visible={diskCache} />
             {viewMode === 'bracket' && (
               <button
                 onClick={handleExport}
                 disabled={!bracketHtml || loading || noBracketPublished}
-                className="bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors"
+                className="bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors"
               >
                 {t('exportJpg')}
               </button>
@@ -1505,33 +1620,7 @@ export default function Home() {
               hasFollowing={pushFollows.status === 'ok'}
               following={<><SiteNewsSwitch /><FollowingList tournamentNames={tournamentNames} /></>}
             />
-            <button
-              onClick={() => {
-                const next = theme === 'dark' ? 'light' : 'dark'
-                track('theme_changed', { from: theme, to: next })
-                toggleTheme()
-              }}
-              aria-label={theme === 'dark' ? t('lightMode') : t('darkMode')}
-              title={theme === 'dark' ? t('lightMode') : t('darkMode')}
-              className="inline-flex items-center justify-center w-[30px] h-[28px] rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-sm"
-              suppressHydrationWarning
-            >
-              {theme === 'dark' ? '☀' : '🌙'}
-            </button>
-            <TextSizeButton />
-            <button
-              onClick={() => {
-                const next = lang === 'en' ? 'th' : 'en'
-                track('language_changed', { from: lang, to: next })
-                toggleLang()
-              }}
-              aria-label="Toggle language"
-              title={lang === 'en' ? 'เปลี่ยนเป็นภาษาไทย' : 'Switch to English'}
-              className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-xs font-semibold overflow-hidden"
-            >
-              <span className={`px-2 py-1 ${lang === 'en' ? 'bg-[var(--brand)] text-white' : ''}`}>EN</span>
-              <span className={`px-2 py-1 ${lang === 'th' ? 'bg-[var(--brand)] text-white' : ''}`}>TH</span>
-            </button>
+            <DisplaySettingsMenu />
           </div>
         </div>
       </div>
@@ -1543,7 +1632,7 @@ export default function Home() {
         <div ref={customTabStripRef} className="flex items-center justify-evenly sm:justify-start gap-0 px-[3px] py-0 bg-[var(--surface)] border-b border-[var(--border)]">
           {(regulations || overviewNotes.length > 0 || seedEvents.length > 0) && (
             <button
-              onClick={() => setViewMode('overview')}
+              onClick={() => switchPrimaryView('overview')}
               className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
                 viewMode === 'overview'
                   ? 'border-[var(--brand)] text-[var(--brand-fg)]'
@@ -1554,7 +1643,7 @@ export default function Home() {
             </button>
           )}
           <button
-            onClick={() => setViewMode('bracket')}
+            onClick={() => switchPrimaryView('bracket')}
             className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
               viewMode === 'bracket'
                 ? 'border-[var(--brand)] text-[var(--brand-fg)]'
@@ -1565,7 +1654,7 @@ export default function Home() {
           </button>
           <button
             onClick={() => historyDetail?.detail?.kind === 'bracket' && viewMode === 'bracket'
-              ? returnFromMatchDetail() : setViewMode('matches')}
+              ? returnFromMatchDetail() : switchPrimaryView('matches')}
             className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors ${
               viewMode === 'matches'
                 ? 'border-[var(--brand)] text-[var(--brand-fg)]'
@@ -1795,8 +1884,33 @@ export default function Home() {
         </>
       )}
 
+      {/* Landing view when no tournament is selected */}
+      {!selectedTournament && (
+        <TournamentLanding
+          tournaments={tournaments.filter((tn) => !tn.done && playedBySearched(tn))}
+          recentPast={recentPastTournaments}
+          loading={loadingTournaments}
+          hasOlder={olderPastTournaments.length > 0}
+          filteredBySearch={!!playerTournamentIds}
+          onSelectTournament={(id) => {
+            if (typeof window !== 'undefined' && window.location.pathname === '/') {
+              const nextSearch = buildUrlSearch({ tournament: id, view: 'matches', q: playerQuery })
+              window.history.pushState(window.history.state, '', window.location.pathname + nextSearch + window.location.hash)
+            }
+            void handleTournamentChange(id)
+          }}
+          onBrowseOlder={() => {
+            setShowOlderPast(true)
+            requestAnimationFrame(() => {
+              tournamentSelectRef.current?.focus()
+              try { tournamentSelectRef.current?.showPicker?.() } catch {}
+            })
+          }}
+        />
+      )}
+
       {/* Matches view */}
-      {viewMode === 'matches' && (
+      {selectedTournament && viewMode === 'matches' && (
         <MatchSchedule
           key={returnToMatch?.revision ?? 0}
           {...scheduleReturnProps('matches')}
@@ -1807,6 +1921,12 @@ export default function Home() {
           loading={loadingMatches}
           playerQuery={playerQuery}
           excludeCompleted={excludeCompleted}
+          onExcludeCompletedChange={setExcludeCompleted}
+          highlightResults={highlightResults}
+          onHighlightResultsChange={(next) => {
+            setHighlightResults(next)
+            try { localStorage.setItem('batbracket.highlightResults', String(next)) } catch {}
+          }}
           eventToPlayoffDrawNum={eventToPlayoffDrawNum}
           playerClubMap={playerClubMap}
           liveByCourt={liveByCourt}
@@ -1861,6 +1981,12 @@ export default function Home() {
           loading={loadingMatches}
           playerQuery={playerQuery}
           excludeCompleted={excludeCompleted}
+          onExcludeCompletedChange={setExcludeCompleted}
+          highlightResults={highlightResults}
+          onHighlightResultsChange={(next) => {
+            setHighlightResults(next)
+            try { localStorage.setItem('batbracket.highlightResults', String(next)) } catch {}
+          }}
           showJumpToNext={false}
           playerClubMap={playerClubMap}
           liveByCourt={liveByCourt}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { applyPlayerHighlight } from '@/lib/usePlayerHighlight'
 import { useLanguage } from '@/lib/LanguageContext'
 import { longRoundL } from '@/lib/i18n'
+import { formatMatchTime } from '@/lib/upcoming-match'
 
 interface BracketCanvasProps {
   bracketHtml: string
@@ -50,6 +51,11 @@ export default function BracketCanvas({
     wrapper.querySelectorAll<HTMLElement>('.bk-round-label').forEach((el) => {
       const raw = el.textContent ?? ''
       el.textContent = longRoundL(raw, lang)
+    })
+
+    wrapper.querySelectorAll<HTMLElement>('.bk-time').forEach((el) => {
+      const raw = el.textContent ?? ''
+      el.textContent = formatMatchTime(raw, lang)
     })
 
     applyPlayerHighlight(wrapper, playerQuery, playerClubMap)

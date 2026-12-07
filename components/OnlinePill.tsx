@@ -31,6 +31,7 @@ export default function OnlinePill() {
         setMode(next)
       }}
       title={tooltip}
+      aria-label={tooltip}
       className="online-pill"
     >
       {mode === 'online' && (
