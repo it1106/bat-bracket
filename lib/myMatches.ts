@@ -9,7 +9,10 @@ import { courtIsTba, upcomingCourt } from './upcoming-match'
 export type MyMatch = {
   player: string
   playerKey: string
+  partner: string
   opponent: string
+  event: string
+  round: string
   tournament: TournamentInfo
   day: MatchDay
   time: string
@@ -51,7 +54,12 @@ function collectDay(
             seenFollows.add(follow)
             const playerKey = slug || `${tournament.id}:${player.playerId}`
             const item: MyMatch = {
-              player: player.name, playerKey, opponent: other.map(p => p.name).join(' / '),
+              player: player.name,
+              playerKey,
+              partner: side.filter(teammate => teammate !== player).map(teammate => teammate.name).filter(Boolean).join(' / '),
+              opponent: other.map(opponent => opponent.name).join(' / '),
+              event: match.eventName?.trim() || match.draw.trim(),
+              round: match.round,
               tournament, day, time, notBefore, court, key: scheduleMatchKey(match),
             }
             const previous = found.get(playerKey)

@@ -454,7 +454,7 @@ export type TKey =
   | 'lbMatchesLast90' | 'lbTournamentsEntered'
   | 'min20' | 'min10' | 'min5' | 'min20Timed'
   | 'lbMostTitlesHelp' | 'lbMostWinsHelp' | 'lbHighestWinPctHelp' | 'lbMostCourtTimeHelp'
-  | 'myMatches' | 'myMatchesEmpty' | 'myMatchesIncomplete' | 'myMatchVersus' | 'myMatchCourtTba' | 'myMatchTimeTba' | 'myMatchNotBefore'
+  | 'myMatches' | 'myMatchesEmpty' | 'myMatchesIncomplete' | 'myMatchVersus' | 'myMatchWithPartner' | 'myMatchCourtTba' | 'myMatchTimeTba' | 'myMatchNotBefore'
   | 'landingHeroTitle' | 'landingHeroSub' | 'landingActiveSection' | 'landingRecentSection'
   | 'landingNoActive' | 'landingBrowseOlder' | 'landingOpenLeaderboards'
   | 'displaySettings' | 'themeLabel' | 'textSizeLabel' | 'languageLabel'
@@ -884,6 +884,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     myMatchesEmpty: 'No upcoming matches are scheduled for the players you follow.',
     myMatchesIncomplete: 'Some schedules couldn’t be loaded. Check back shortly.',
     myMatchVersus: 'vs {opponent}',
+    myMatchWithPartner: 'with {partner}',
     myMatchCourtTba: 'Court TBA',
     myMatchTimeTba: 'Time TBA',
     myMatchNotBefore: 'Not before {time}',
@@ -1326,6 +1327,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     myMatchesEmpty: 'ยังไม่มีตารางแข่งนัดถัดไปของนักกีฬาที่คุณติดตาม',
     myMatchesIncomplete: 'โหลดตารางแข่งบางรายการไม่ได้ โปรดลองใหม่อีกครั้ง',
     myMatchVersus: 'พบ {opponent}',
+    myMatchWithPartner: 'คู่กับ {partner}',
     myMatchCourtTba: 'ยังไม่ระบุสนาม',
     myMatchTimeTba: 'ยังไม่ระบุเวลา',
     myMatchNotBefore: 'ไม่ก่อน {time}',

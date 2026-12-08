@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type MouseEvent } from 'react'
+import { abbrevRoundL } from '@/lib/i18n'
 import { useLanguage } from '@/lib/LanguageContext'
 import { loadMyMatches, type MyMatch } from '@/lib/myMatches'
 import { shortDate } from '@/lib/push/text'
@@ -68,9 +69,19 @@ export default function MyMatches({ tournaments, follows, onOpenMatch }: Props) 
               >
                 <div className="min-w-0 flex-1 space-y-1 break-words">
                   <div className="text-[length:calc(14px*var(--text-scale))] font-bold leading-snug text-[var(--fg)]">{match.player}</div>
+                  {match.partner && (
+                    <div className="text-[length:calc(12px*var(--text-scale))] text-[var(--fg)]">
+                      {t('myMatchWithPartner').replace('{partner}', match.partner)}
+                    </div>
+                  )}
                   {match.opponent && (
                     <div className="text-[length:calc(12px*var(--text-scale))] text-[var(--fg)]">
                       {t('myMatchVersus').replace('{opponent}', match.opponent)}
+                    </div>
+                  )}
+                  {(match.event || match.round) && (
+                    <div className="text-[length:calc(12px*var(--text-scale))] font-semibold leading-snug text-[var(--fg)]">
+                      {[match.event, abbrevRoundL(match.round, lang)].filter(Boolean).join(' · ')}
                     </div>
                   )}
                   <div className="text-[length:calc(11px*var(--text-scale))] leading-snug text-[var(--muted)]">{match.tournament.name}</div>

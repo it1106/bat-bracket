@@ -57,7 +57,7 @@ it('takes the earliest upcoming match per player and respects the scope of older
   const result = await loadMyMatches([north, city], [globalFollow, localFollow], today.dateIso, new AbortController().signal)
   expect(result.incomplete).toBe(false)
   expect(result.matches).toMatchObject([
-    { playerKey: 'mali_arun', tournament: city, time: '10:30', notBefore: true, court: { number: '4', venue: 'Main Hall' } },
+    { playerKey: 'mali_arun', partner: '', event: 'Girls Singles U17', round: 'QF', tournament: city, time: '10:30', notBefore: true, court: { number: '4', venue: 'Main Hall' } },
     { playerKey: 'nida_phan', tournament: city, time: '', court: null },
   ])
   expect(dayRead).not.toHaveBeenCalledWith(city.id, past.date)
@@ -73,4 +73,21 @@ it('keeps available schedules when another tournament could not be loaded', asyn
   const result = await loadMyMatches([north, city], [globalFollow], today.dateIso, new AbortController().signal)
   expect(result.incomplete).toBe(true)
   expect(result.matches.map(item => item.tournament.id)).toEqual([city.id])
+})
+
+it('uses the event name and finds the doubles partner from the followed player’s side', async () => {
+  dayRead.mockResolvedValue(dayGroups([{
+    type: 'time', time: '15:00',
+    matches: [match('Kanya Suriya', '5', {
+      draw: 'GD U15 Group A', eventName: 'GD U15', round: 'Quarter final',
+      team1: [{ name: 'Kanya Suriya', playerId: '5' }, { name: 'Fah Thong', playerId: '6' }],
+      team2: [{ name: 'Ploy Chana', playerId: '4' }, { name: 'Nida Phan', playerId: '3' }],
+    })],
+  }]))
+
+  const result = await loadMyMatches([city], [localFollow], today.dateIso, new AbortController().signal)
+  expect(result.matches).toMatchObject([{
+    player: 'Nida Phan', partner: 'Ploy Chana', opponent: 'Kanya Suriya / Fah Thong',
+    event: 'GD U15', round: 'Quarter final',
+  }])
 })
