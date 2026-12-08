@@ -27,6 +27,13 @@ describe('urlState', () => {
     expect(parseUrlState('?tournament=T1&view=invalid').view).toBe('matches')
   })
 
+  it('round-trips scoreboard match links with a day', () => {
+    const match = '["12","Girls Singles U17","QF",["101"],["202"]]'
+    const search = buildUrlSearch({ tournament: 'T1', view: 'matches', day: '20261208', match })
+    expect(parseUrlState(search)).toMatchObject({ tournament: 'T1', day: '20261208', match })
+    expect(parseUrlState('?tournament=T1&match=ignored').match).toBeUndefined()
+  })
+
   it('builds clean query strings omitting default matches view', () => {
     expect(buildUrlSearch({ tournament: 'T1', view: 'matches', day: '20261207' })).toBe(
       '?tournament=T1&day=20261207',

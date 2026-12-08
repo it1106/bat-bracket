@@ -29,6 +29,7 @@ describe('TournamentLanding', () => {
         <TournamentLanding
           tournaments={[ACTIVE]}
           recentPast={[RECENT]}
+          myMatches={<h2>My Matches</h2>}
           loading={false}
           hasOlder={false}
           filteredBySearch={false}
@@ -37,6 +38,9 @@ describe('TournamentLanding', () => {
         />
       </LanguageProvider>,
     )
+    expect(screen.getAllByRole('heading').slice(0, 2).map(heading => heading.textContent)).toEqual([
+      'My Matches', 'Live Badminton Scoreboard & Brackets',
+    ])
     expect(screen.getByText('Thailand Championships 2026')).toBeInTheDocument()
     expect(screen.getByText('Bangkok Open 2026')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Thailand Championships 2026'))

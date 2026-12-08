@@ -21,7 +21,7 @@ export default function FollowClubButton({ tournamentId, clubName }: { tournamen
   const [note, setNote] = useState<TKey | null>(null)
   const [busy, setBusy] = useState(false)
 
-  if (push.status === 'off' || push.status === 'unsupported') return null
+  if (push.status === 'off' || push.status === 'unsupported' || push.status === 'local') return null
 
   const on = push.isFollowingClub(tournamentId, clubName)
   const props = { tournament_id: tournamentId, kind: 'club', club: clubName }

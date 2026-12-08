@@ -27,6 +27,9 @@ import { noteBatDownSince } from '@/lib/batDownSince'
 import DiskCacheBadge from '@/components/DiskCacheBadge'
 import OnlinePill from '@/components/OnlinePill'
 import DisplaySettingsMenu from '@/components/DisplaySettingsMenu'
+import MyMatches from '@/components/MyMatches'
+import type { MyMatch } from '@/lib/myMatches'
+import type { PlayerFollow } from '@/lib/push/types'
 import TournamentLanding from '@/components/TournamentLanding'
 import ShareViewButton from '@/components/ShareViewButton'
 import AlertBell from '@/components/AlertBell'
@@ -165,6 +168,7 @@ function prefetchFutureDayHasMatches(
 }
 
 type ViewMode = 'overview' | 'bracket' | ScheduleView
+type LinkedMatch = { tournament: string; day: string; key: string }
 
 export default function Home() {
   const { lang, t } = useLanguage()
@@ -172,6 +176,7 @@ export default function Home() {
   const [tournaments, setTournaments] = useState<TournamentInfo[]>([])
   const [draws, setDraws] = useState<DrawInfo[]>([])
   const [selectedTournament, setSelectedTournament] = useState('')
+  const [linkedMatch, setLinkedMatch] = useState<LinkedMatch | null>(null)
   // Done tournaments older than the 30-day window stay out of the dropdown
   // until asked for via its "Show older events…" entry. Per page load only.
   const [showOlderPast, setShowOlderPast] = useState(false)
@@ -225,6 +230,10 @@ export default function Home() {
   const [h2hData, setH2hData] = useState<H2HData | null>(null)
   const { pathTarget, openPath, closePath } = usePathTarget(modalProfile?.playerId)
   const pushFollows = usePushFollows()
+  const followedPlayers = useMemo(
+    () => pushFollows.follows.filter((follow): follow is PlayerFollow => follow.kind === 'player'),
+    [pushFollows.follows],
+  )
   const tournamentNames = useMemo(
     () => Object.fromEntries(tournaments.map((x) => [x.id.toUpperCase(), x.name])),
     [tournaments],
@@ -609,6 +618,7 @@ export default function Home() {
     // A bracket request left behind no longer ends its own loading state.
     setLoadingBracket(false)
     setSelectedTournament(id)
+    setLinkedMatch(null)
     if (typeof window !== 'undefined') {
       if (id) localStorage.setItem('selectedTournament', id)
       else localStorage.removeItem('selectedTournament')
@@ -1169,6 +1179,8 @@ export default function Home() {
           void handleDrawChange(next.draw)
         }
       }
+      setLinkedMatch(next.match ? { tournament: next.tournament, day: next.day, key: next.match } : null)
+      if (next.match) setExcludeCompleted(false)
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
@@ -1189,7 +1201,12 @@ export default function Home() {
       if (initial.view === 'bracket' && initial.draw) {
         pendingUrlDrawRef.current = initial.draw
       }
-      void handleTournamentChange(match ? match.id : initial.tournament.toUpperCase(), initial.day || undefined, initial.view)
+      const id = match?.id ?? initial.tournament.toUpperCase()
+      void handleTournamentChange(id, initial.day || undefined, initial.view)
+      if (initial.match) {
+        setLinkedMatch({ tournament: id, day: initial.day, key: initial.match })
+        setExcludeCompleted(false)
+      }
       // handleTournamentChange names an unlisted id after itself; the link
       // carries the real name, so use that instead of a bare GUID.
       if (!match && initial.name) setTournamentName(initial.name)
@@ -1222,23 +1239,28 @@ export default function Home() {
     }
   }, [draws, loadingDraws, handleDrawChange])
 
+  const linkedMatchKey = linkedMatch?.tournament === selectedTournament && linkedMatch.day === selectedDay
+    ? linkedMatch.key : undefined
+
   // Keep the URL query string in sync with the current tournament, view, day,
   // draw, and search query so any view can be shared or reloaded.
   useEffect(() => {
     if (!urlSyncReadyRef.current || typeof window === 'undefined') return
     if (window.location.pathname !== '/') return
+    if (linkedMatch?.tournament === selectedTournament && !selectedDay) return
     const nextSearch = buildUrlSearch({
       tournament: selectedTournament,
       view: viewMode,
       day: selectedDay,
       draw: selectedDraw,
       q: playerQuery,
+      match: linkedMatchKey,
     })
     if (nextSearch !== window.location.search) {
       const nextUrl = window.location.pathname + nextSearch + window.location.hash
       window.history.replaceState(window.history.state, '', nextUrl)
     }
-  }, [selectedTournament, viewMode, selectedDay, selectedDraw, playerQuery])
+  }, [selectedTournament, viewMode, selectedDay, selectedDraw, playerQuery, linkedMatch, linkedMatchKey])
 
   // Close the Search Help popover on outside click or Escape.
   useEffect(() => {
@@ -1404,6 +1426,27 @@ export default function Home() {
     setViewMode(next)
   }
 
+  const openMyMatch = (match: MyMatch) => {
+    const tournament = match.tournament.id
+    const day = match.day.date
+    const search = buildUrlSearch({ tournament, view: 'matches', day, match: match.key })
+    window.history.pushState(window.history.state, '', search)
+    writeScoreboardEntry(undefined)
+    setReturnToMatch(null)
+    setPlayerQuery('')
+    setExcludeCompleted(false)
+    void handleTournamentChange(tournament, day)
+    setLinkedMatch({ tournament, day, key: match.key })
+  }
+
+  const showMyMatches = () => {
+    window.history.pushState(window.history.state, '', '/')
+    writeScoreboardEntry(undefined)
+    setPlayerQuery('')
+    void handleTournamentChange('')
+    window.scrollTo({ top: 0 })
+  }
+
   return (
     <>
       {/* Top bar */}
@@ -1452,6 +1495,15 @@ export default function Home() {
               )}
             </div>
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              {selectedTournament && followedPlayers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={showMyMatches}
+                  className="shrink-0 whitespace-nowrap rounded-md border border-[var(--border)] px-2 py-1.5 text-xs font-semibold text-[var(--brand-fg)] hover:border-[var(--brand)]"
+                >
+                  {t('myMatches')}
+                </button>
+              )}
               <select
                 ref={tournamentSelectRef}
                 aria-label={t('tournament')}
@@ -1645,7 +1697,7 @@ export default function Home() {
             <AlertBell
               alerts={alerts}
               onDismiss={() => setAlerts(dismissAlerts())}
-              hasFollowing={pushFollows.status === 'ok'}
+              hasFollowing={pushFollows.status === 'ok' || pushFollows.status === 'local'}
               following={<><SiteNewsSwitch /><FollowingList tournamentNames={tournamentNames} /></>}
             />
             <DisplaySettingsMenu />
@@ -1918,6 +1970,9 @@ export default function Home() {
           tournaments={tournaments.filter((tn) => !tn.done && playedBySearched(tn))}
           recentPast={recentPastTournaments}
           loading={loadingTournaments}
+          myMatches={followedPlayers.length > 0 && !loadingTournaments
+            ? <MyMatches tournaments={tournaments} follows={followedPlayers} onOpenMatch={openMyMatch} />
+            : null}
           hasOlder={olderPastTournaments.length > 0}
           filteredBySearch={!!playerTournamentIds}
           onSelectTournament={(id) => {
@@ -1942,6 +1997,7 @@ export default function Home() {
         <MatchSchedule
           key={returnToMatch?.revision ?? 0}
           {...scheduleReturnProps('matches')}
+          linkedMatchKey={linkedMatchKey}
           groups={matchGroups}
           days={matchDays}
           selectedDay={selectedDay}

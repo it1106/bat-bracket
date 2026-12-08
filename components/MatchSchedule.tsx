@@ -36,6 +36,7 @@ interface Props {
   onDayChange: (date: string) => void
   loading: boolean
   initialUi?: ScheduleUi
+  linkedMatchKey?: string
   onOpenMatchDetail?: (detail: MatchDetail, anchor: MatchAnchor, match: MatchEntry) => void
   playerQuery: string
   excludeCompleted?: boolean
@@ -217,7 +218,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, onOpenMatchDetail, onClubFilter }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, linkedMatchKey, onOpenMatchDetail, onClubFilter }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -393,6 +394,20 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     if (noNum.length) out.push({ type: 'time', time: '—', matches: noNum })
     return out
   }, [venueGroups, sortMode, hasCourtSchedule])
+
+  const openedLink = useRef<string>()
+  useEffect(() => {
+    if (!linkedMatchKey) {
+      openedLink.current = undefined
+      return
+    }
+    if (loading || openedLink.current === linkedMatchKey) return
+    if (!groups.some(group => group.matches.some(match => scheduleMatchKey(match) === linkedMatchKey))) return
+    openedLink.current = linkedMatchKey
+    setSelectedVenue(ALL_VENUES)
+    setSelectedCategory('')
+    setScheduleJump({ date: selectedDay, key: linkedMatchKey, query: playerQuery, tournament: tournamentId })
+  }, [linkedMatchKey, groups, loading, selectedDay, playerQuery, tournamentId])
 
   // The destination may be on another day, in a collapsed group, or hidden
   // by the venue filter. Wait for the selected day's actual card to render.

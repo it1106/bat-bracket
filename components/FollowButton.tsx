@@ -131,12 +131,16 @@ export default function FollowButton({ tournamentId, playerId, playerName, clubN
           <span>{label}</span>
         </button>
         {/* Match alerts are new: say so next to the button that turns them on. */}
-        <span className="follow-beta">beta</span>
+        {push.status !== 'local' && <span className="follow-beta">beta</span>}
       </div>
-      <div className="follow-opts">
-        <Chip on={tier === 'full'} busy={busy} label={t('followTierFull')} onPick={() => void choose('full')} />
-        <Chip on={tier === 'result'} busy={busy} label={t('followTierResult')} onPick={() => void choose('result')} />
-      </div>
+      {push.status === 'local' ? (
+        <div className="follow-note">{t('followLocalNote')}</div>
+      ) : (
+        <div className="follow-opts">
+          <Chip on={tier === 'full'} busy={busy} label={t('followTierFull')} onPick={() => void choose('full')} />
+          <Chip on={tier === 'result'} busy={busy} label={t('followTierResult')} onPick={() => void choose('result')} />
+        </div>
+      )}
       {note && (
         <div className="follow-note" role="status">
           {t(note)}

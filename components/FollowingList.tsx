@@ -11,7 +11,7 @@ import type { PushFollow } from '@/lib/push/types'
 export default function FollowingList({ tournamentNames }: { tournamentNames: Record<string, string> }) {
   const { t } = useLanguage()
   const push = usePushFollows()
-  if (push.status !== 'ok') return null
+  if (push.status !== 'ok' && push.status !== 'local') return null
 
   const sorted = push.follows.slice().sort((a, b) => Number(b.kind === 'club') - Number(a.kind === 'club'))
   const nameOf = (f: PushFollow) => (f.kind === 'club' ? f.clubName : f.playerName)

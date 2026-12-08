@@ -12,6 +12,7 @@ export interface UrlNavState {
   q: string
   /** Optional display name carried by external deep links for unlisted tournaments. */
   name?: string
+  match?: string
 }
 
 const VALID_VIEWS = new Set<string>(['overview', 'bracket', 'matches'])
@@ -25,7 +26,8 @@ export function parseUrlState(search: string): UrlNavState {
   const draw = (params.get('draw') ?? '').trim()
   const q = params.get('q') ?? ''
   const name = params.get('name') ?? undefined
-  return { tournament, view, day, draw, q, name }
+  const match = view === 'matches' && day ? params.get('match') : null
+  return { tournament, view, day, draw, q, name, ...(match && { match }) }
 }
 
 export function buildUrlSearch(state: {
@@ -34,6 +36,7 @@ export function buildUrlSearch(state: {
   day?: string
   draw?: string
   q?: string
+  match?: string
 }): string {
   const params = new URLSearchParams()
   if (state.tournament) {
@@ -45,6 +48,7 @@ export function buildUrlSearch(state: {
       if (state.draw) params.set('draw', state.draw)
     } else if (state.day) {
       params.set('day', state.day)
+      if (state.view === 'matches' && state.match) params.set('match', state.match)
     }
   }
   const trimmedQ = (state.q ?? '').trim()

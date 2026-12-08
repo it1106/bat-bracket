@@ -10,7 +10,7 @@ export type FollowOutcome = 'ok' | 'denied' | 'dismissed' | 'limit' | 'error'
 
 export interface PushFollowsValue {
   /** 'off' until the server says match alerts are set up. */
-  status: 'off' | PushEnvironment
+  status: 'off' | 'local' | PushEnvironment
   permission: NotificationPermission
   follows: PushFollow[]
   isFollowingPlayer(tournamentId: string, playerId: string, playerName?: string): boolean
@@ -55,6 +55,30 @@ const OFF: PushFollowsValue = {
   setSiteNews: async () => 'error',
 }
 
+const LOCAL_FOLLOWS_KEY = 'batmatch.localPlayerFollows'
+
+function localFollowsEnabled() {
+  return process.env.NODE_ENV === 'development' &&
+    process.env.NEXT_PUBLIC_LOCAL_PLAYER_FOLLOWS === '1' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+}
+
+function readLocalFollows(): PlayerFollow[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LOCAL_FOLLOWS_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored : []
+  } catch {
+    return []
+  }
+}
+
+function updateLocalFollows(slug: string, follow?: PlayerFollow) {
+  const follows = readLocalFollows().filter(item => item.slug !== slug)
+  if (follow) follows.push(follow)
+  localStorage.setItem(LOCAL_FOLLOWS_KEY, JSON.stringify(follows))
+  return follows
+}
+
 const Ctx = createContext<PushFollowsValue>(OFF)
 
 export function usePushFollows(): PushFollowsValue {
@@ -72,6 +96,11 @@ export function PushFollowsProvider({ children, client = browserPushClient }: { 
   const keyRef = useRef<string | null>(null)
 
   useEffect(() => {
+    if (client === browserPushClient && localFollowsEnabled()) {
+      setFollows(readLocalFollows())
+      setStatus('local')
+      return
+    }
     let live = true
     ;(async () => {
       const key = await client.publicKey()
@@ -92,6 +121,18 @@ export function PushFollowsProvider({ children, client = browserPushClient }: { 
   }, [client])
 
   const follow = useCallback(async (target: FollowTarget): Promise<FollowOutcome> => {
+    if (status === 'local') {
+      if (target.kind !== 'player' || target.scope !== 'everywhere' || !target.slug) return 'error'
+      try {
+        setFollows(updateLocalFollows(target.slug, {
+          kind: 'player', slug: target.slug, playerName: target.playerName,
+          tournamentId: '', playerId: '', addedAt: new Date().toISOString(),
+        }))
+        return 'ok'
+      } catch {
+        return 'error'
+      }
+    }
     const key = keyRef.current
     if (!key || client.environment() !== 'ok') return 'error'
     if (client.permission() === 'denied') { setPermission('denied'); return 'denied' }
@@ -102,14 +143,20 @@ export function PushFollowsProvider({ children, client = browserPushClient }: { 
     const result = await client.follow(sub, lang, target)
     if ('follows' in result) { setFollows(result.follows); return 'ok' }
     return result.reason ? 'limit' : 'error'
-  }, [client, lang])
+  }, [client, lang, status])
 
   const unfollow = useCallback(async (target: FollowTarget): Promise<void> => {
+    if (status === 'local') {
+      if (target.kind === 'player' && target.scope === 'everywhere') {
+        try { setFollows(updateLocalFollows(target.slug)) } catch { /* Keep the current list if storage failed. */ }
+      }
+      return
+    }
     const sub = await client.currentSubscription()
     if (!sub?.endpoint) return
     const next = await client.unfollow(sub.endpoint, target)
     if (next) setFollows(next)
-  }, [client])
+  }, [client, status])
 
   const setSiteNews = useCallback(async (on: boolean): Promise<FollowOutcome> => {
     const key = keyRef.current

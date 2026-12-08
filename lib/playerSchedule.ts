@@ -19,6 +19,11 @@ function clock(raw: string | undefined) {
   return `${String(hour).padStart(2, '0')}:${m[2]}`
 }
 
+export function scheduleMatchTime(match: MatchEntry, group: MatchScheduleGroup): string {
+  return clock(match.scheduledTime) || (group.type === 'time' ? clock(group.time) : '')
+    || clock(match.sequenceLabel)
+}
+
 export function findPlayerSchedule(
   days: readonly MatchDay[], schedules: DaySchedules, player: string, today: string,
   isLive: (match: MatchEntry, day: MatchDay) => boolean = () => false,
@@ -37,8 +42,7 @@ export function findPlayerSchedule(
         const opponent = owns(match.team1) ? match.team2 : owns(match.team2) ? match.team1 : null
         if (!opponent) continue
         matchDates.add(day.date)
-        const time = clock(match.scheduledTime) || (group.type === 'time' ? clock(group.time) : '')
-          || clock(match.sequenceLabel)
+        const time = scheduleMatchTime(match, group)
         const item = { day, match, time, opponent: opponent.map(p => p.name).join(' / ') }
         if (match.winner !== null || match.walkover || match.retired) latest.push(item)
         // Keep unresolved matches earlier today: schedules slip and an overdue

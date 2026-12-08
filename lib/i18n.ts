@@ -396,6 +396,7 @@ export type TKey =
   | 'followTierFull'
   | 'followTierResult'
   | 'followLimit'
+  | 'followLocalNote'
   | 'followError'
   | 'followClub'
   | 'followingClub'
@@ -453,6 +454,7 @@ export type TKey =
   | 'lbMatchesLast90' | 'lbTournamentsEntered'
   | 'min20' | 'min10' | 'min5' | 'min20Timed'
   | 'lbMostTitlesHelp' | 'lbMostWinsHelp' | 'lbHighestWinPctHelp' | 'lbMostCourtTimeHelp'
+  | 'myMatches' | 'myMatchesEmpty' | 'myMatchesIncomplete' | 'myMatchVersus' | 'myMatchCourtTba' | 'myMatchTimeTba' | 'myMatchNotBefore'
   | 'landingHeroTitle' | 'landingHeroSub' | 'landingActiveSection' | 'landingRecentSection'
   | 'landingNoActive' | 'landingBrowseOlder' | 'landingOpenLeaderboards'
   | 'displaySettings' | 'themeLabel' | 'textSizeLabel' | 'languageLabel'
@@ -767,6 +769,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     alertsRankingTitle: 'New ranking published',
     alertsBellAria: 'Notifications',
     followPlayer: 'Follow',
+    followLocalNote: 'Local test mode.  Follows are saved in this browser and alerts are off.',
     followingPlayer: 'Following',
     followingViaClub: 'Following (club)',
     followViaClubNote: 'You follow this player through their club. To stop, unfollow the club from the bell at the top.',
@@ -877,6 +880,13 @@ const dict: Record<Lang, Record<TKey, string>> = {
     lbTournamentsEnteredHelp: 'Number of distinct tournaments entered.',
     landingHeroTitle: 'Live Badminton Scoreboard & Brackets',
     landingHeroSub: 'Follow live scores, schedules, draws, and player stats for BAT and BWF Asia Jr. tournaments.',
+    myMatches: 'My Matches',
+    myMatchesEmpty: 'No upcoming matches are scheduled for the players you follow.',
+    myMatchesIncomplete: 'Some schedules couldn’t be loaded. Check back shortly.',
+    myMatchVersus: 'vs {opponent}',
+    myMatchCourtTba: 'Court TBA',
+    myMatchTimeTba: 'Time TBA',
+    myMatchNotBefore: 'Not before {time}',
     landingActiveSection: 'Active & Upcoming Tournaments',
     landingRecentSection: 'Recent Tournaments',
     landingNoActive: 'No active tournaments right now. Browse recent events below or pick any tournament from the selector above.',
@@ -1201,6 +1211,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     alertsRankingTitle: 'ประกาศอันดับฉบับใหม่',
     alertsBellAria: 'การแจ้งเตือน',
     followPlayer: 'ติดตาม',
+    followLocalNote: 'โหมดทดสอบ บันทึกการติดตามไว้ในเบราว์เซอร์นี้และปิดการแจ้งเตือน',
     followingPlayer: 'กำลังติดตาม',
     followingViaClub: 'กำลังติดตาม (สโมสร)',
     followViaClubNote: 'คุณติดตามนักกีฬาคนนี้ผ่านสโมสร หากต้องการเลิก ให้เลิกติดตามสโมสรที่ปุ่มกระดิ่งด้านบน',
@@ -1311,6 +1322,13 @@ const dict: Record<Lang, Record<TKey, string>> = {
     lbTournamentsEnteredHelp: 'จำนวนทัวร์นาเมนต์ที่เข้าร่วม (ไม่ซ้ำ)',
     landingHeroTitle: 'สกอร์บอร์ดและสายการแข่งขันแบดมินตัน',
     landingHeroSub: 'ติดตามผลสด ตารางแข่ง สายการแข่งขัน และสถิตินักกีฬา รายการ BAT และ BWF Asia Jr.',
+    myMatches: 'แมตช์ของฉัน',
+    myMatchesEmpty: 'ยังไม่มีตารางแข่งนัดถัดไปของนักกีฬาที่คุณติดตาม',
+    myMatchesIncomplete: 'โหลดตารางแข่งบางรายการไม่ได้ โปรดลองใหม่อีกครั้ง',
+    myMatchVersus: 'พบ {opponent}',
+    myMatchCourtTba: 'ยังไม่ระบุสนาม',
+    myMatchTimeTba: 'ยังไม่ระบุเวลา',
+    myMatchNotBefore: 'ไม่ก่อน {time}',
     landingActiveSection: 'รายการที่กำลังแข่งและเร็วๆ นี้',
     landingRecentSection: 'รายการล่าสุดที่ผ่านมา',
     landingNoActive: 'ยังไม่มีรายการแข่งขันในขณะนี้ เลือกดูรายการล่าสุดด้านล่างหรือจากเมนูด้านบน',

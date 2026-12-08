@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { useLanguage } from '@/lib/LanguageContext'
 import { tournamentLabel } from '@/lib/tournamentLabel'
 import { shortDate } from '@/lib/push/text'
@@ -10,6 +11,7 @@ interface Props {
   tournaments: TournamentInfo[]
   recentPast: TournamentInfo[]
   loading: boolean
+  myMatches?: ReactNode
   hasOlder: boolean
   filteredBySearch: boolean
   onSelectTournament: (id: string) => void
@@ -67,6 +69,7 @@ export default function TournamentLanding({
   tournaments,
   recentPast,
   loading,
+  myMatches,
   hasOlder,
   filteredBySearch,
   onSelectTournament,
@@ -78,6 +81,8 @@ export default function TournamentLanding({
 
   return (
     <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      {myMatches}
+
       <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-xl">
