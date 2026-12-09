@@ -294,4 +294,64 @@ describe('candidatesFromBracketHtml', () => {
     expect(candidatesFromBracketHtml('')).toEqual([])
     expect(candidatesFromBracketHtml('<div class="bk-row"><span class="bk-player"></span></div>')).toEqual([])
   })
+
+  it('collects countries from data-country attributes on BWF bracket rows', () => {
+    const html = `
+      <div class="bk-row"><span class="bk-player" data-player-id="1" data-country="tha">Kunlavut Vitidsarn [1]</span></div>
+      <div class="bk-row"><span class="bk-player" data-player-id="2" data-country="ina">Jonatan Christie</span></div>`
+    expect(candidatesFromBracketHtml(html)).toEqual([
+      { value: 'Kunlavut Vitidsarn', kind: 'player' },
+      { value: 'Thailand', kind: 'country', code: 'THA' },
+      { value: 'Jonatan Christie', kind: 'player' },
+      { value: 'Indonesia', kind: 'country', code: 'INA' },
+    ])
+  })
+})
+
+describe('country suggestions', () => {
+  const country = (value: string, code: string): Suggestion => ({ value, kind: 'country', code })
+
+  it('matches countries by name, 3-letter code, and alias', () => {
+    const pool: Suggestion[] = [
+      country('Thailand', 'THA'),
+      country('Chinese Taipei', 'TPE'),
+      country('Indonesia', 'INA'),
+    ]
+    expect(buildSuggestions(pool, 'tha')).toEqual([country('Thailand', 'THA')])
+    expect(buildSuggestions(pool, 'ina')).toEqual([country('Indonesia', 'INA')])
+    expect(buildSuggestions(pool, 'taiwan')).toEqual([country('Chinese Taipei', 'TPE')])
+    expect(buildSuggestions(pool, 'Thailand')).toEqual([])
+  })
+
+  it('keeps matching countries visible even when many players share the prefix', () => {
+    const players = Array.from({ length: 10 }, (_, i) => player(`Chan Player ${i}`))
+    const pool: Suggestion[] = [...players, country('China', 'CHN')]
+    const hits = buildSuggestions(pool, 'ch')
+    expect(hits).toContainEqual(country('China', 'CHN'))
+  })
+
+  it('collects countries from MatchPlayer.country in matches', () => {
+    const got = candidatesFromMatches([
+      {
+        draw: 'MS',
+        drawNum: '1',
+        round: 'Final',
+        team1: [{ name: 'Kunlavut', playerId: '1', country: 'THA' }],
+        team2: [{ name: 'Viktor', playerId: '2', country: 'DEN' }],
+        winner: null,
+        scores: [],
+        court: '1',
+        walkover: false,
+        retired: false,
+        nowPlaying: false,
+      },
+    ])
+    expect(got).toEqual([
+      { value: 'MS', kind: 'event' },
+      { value: 'Kunlavut', kind: 'player' },
+      { value: 'Thailand', kind: 'country', code: 'THA' },
+      { value: 'Viktor', kind: 'player' },
+      { value: 'Denmark', kind: 'country', code: 'DEN' },
+    ])
+  })
 })

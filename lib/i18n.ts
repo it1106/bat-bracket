@@ -181,6 +181,7 @@ export type TKey =
   | 'clearSearch'
   | 'searchSuggestions'
   | 'searchPlayerGroup'
+  | 'searchCountryGroup'
   | 'searchEventGroup'
   | 'removeSelectedPlayer'
   | 'matchDayToday'
@@ -566,6 +567,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     clearSearch: 'Clear search',
     searchSuggestions: 'Matching players and events',
     searchPlayerGroup: 'Players',
+    searchCountryGroup: 'Countries',
     searchEventGroup: 'Events',
     removeSelectedPlayer: 'Clear selected player',
     matchDayToday: 'Today',
@@ -1009,6 +1011,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     clearSearch: 'ล้างคำค้น',
     searchSuggestions: 'นักกีฬาและประเภทที่ตรงกับคำค้น',
     searchPlayerGroup: 'นักกีฬา',
+    searchCountryGroup: 'ประเทศ',
     searchEventGroup: 'ประเภทการแข่งขัน',
     removeSelectedPlayer: 'ล้างนักกีฬาที่เลือก',
     matchDayToday: 'วันนี้',

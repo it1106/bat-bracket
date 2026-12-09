@@ -30,11 +30,12 @@ const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearc
   const listId = useId()
 
   const term = currentTerm(value).text
-  const { players, events, hits } = useMemo(() => {
+  const { players, countries, events, hits } = useMemo(() => {
     const suggestions = buildSuggestions(candidates, term)
     const players = suggestions.filter(hit => hit.kind === 'player')
+    const countries = suggestions.filter(hit => hit.kind === 'country')
     const events = suggestions.filter(hit => hit.kind === 'event')
-    return { players, events, hits: [...players, ...events] }
+    return { players, countries, events, hits: [...players, ...countries, ...events] }
   }, [candidates, term])
   const visible = open && hits.length > 0
 
@@ -98,6 +99,9 @@ const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearc
                 (i === active ? 'bg-[var(--border)]' : '')}
             >
               <span className="break-words">{hit.value}</span>
+              {hit.kind === 'country' && hit.code && hit.code.toLowerCase() !== hit.value.toLowerCase() && (
+                <span className="ml-auto pl-2 font-mono text-[10px] text-[var(--muted)]">{hit.code}</span>
+              )}
               {hit.kind === 'event' && <span className="sr-only"> ({t('eventType')})</span>}
             </li>
           )
@@ -144,7 +148,8 @@ const PlayerSearchBox = forwardRef<HTMLInputElement, Props>(function PlayerSearc
           className="absolute left-0 top-full mt-1 z-[60] w-[min(320px,calc(100vw-24px))] max-h-[min(320px,60vh)] overflow-y-auto py-1 rounded-md border border-[var(--border)] bg-[var(--surface)] shadow-lg"
         >
           {renderGroup(players, t('searchPlayerGroup'), 0)}
-          {renderGroup(events, t('searchEventGroup'), players.length)}
+          {renderGroup(countries, t('searchCountryGroup'), players.length)}
+          {renderGroup(events, t('searchEventGroup'), players.length + countries.length)}
         </ul>
       )}
     </div>

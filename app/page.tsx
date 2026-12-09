@@ -360,12 +360,14 @@ export default function Home() {
     ...otherSchedules,
     ...(selectedDay && selectedDay !== 'stats' && !loadingMatches ? { [selectedDay]: matchGroups } : {}),
   }), [otherSchedules, selectedDay, loadingMatches, matchGroups])
-  const tournamentPlayerCandidates = useMemo(
+  const tournamentSearchCandidates = useMemo(
     () => candidatesFromMatches(...Object.values(allDayGroups).flatMap(groups => groups.map(g => g.matches)))
-      .filter(hit => hit.kind === 'player'),
+      .filter(hit => hit.kind === 'player' || hit.kind === 'country'),
     [allDayGroups],
   )
-  const exactPlayer = tournamentPlayerCandidates.find(hit => playerNameKey(hit.value) === playerNameKey(playerQuery))
+  const exactPlayer = tournamentSearchCandidates.find(
+    hit => hit.kind === 'player' && playerNameKey(hit.value) === playerNameKey(playerQuery),
+  )
   const nextPlayerSchedule = useMemo(() => exactPlayer
     ? findPlayerSchedule(matchDays, allDayGroups, exactPlayer.value, getTodayIso(),
       (match, day) => day.date === selectedDay && matchLiveCourt(match, mergedLiveByCourt) !== null)
@@ -403,11 +405,11 @@ export default function Home() {
         (!searchPrefix || matchesQuery(m, searchPrefix, playerClubMap)) &&
         (!excludeCompleted || m.winner === null),
     )
-    return crossDate ? [...candidatesFromMatches(shown), ...tournamentPlayerCandidates] : candidatesFromMatches(shown)
+    return crossDate ? [...candidatesFromMatches(shown), ...tournamentSearchCandidates] : candidatesFromMatches(shown)
     // liveGroups is derived from matchGroups + mergedLiveByCourt on every render,
     // so depend on those rather than on the new array it returns.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, matchGroups, mergedLiveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted, tournamentPlayerCandidates])
+  }, [viewMode, matchGroups, mergedLiveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted, tournamentSearchCandidates])
 
   useEffect(() => {
     if (viewMode === 'live' && !hasLiveData) setViewMode('matches')

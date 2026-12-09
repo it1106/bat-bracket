@@ -1,14 +1,17 @@
 import type { MatchEntry, MatchScheduleGroup } from './types'
+import { countryCodesForTerm, countryDisplayName } from './countryCodes'
 
 // Typeahead for the player-search box. The box takes a small query language
 // ('&' = AND, '|' = OR, see parseSearchQuery), so completion works on the one
 // segment the reader is typing and leaves the rest of the query untouched.
 
-export type SuggestionKind = 'player' | 'event'
+export type SuggestionKind = 'player' | 'event' | 'country'
 
 export interface Suggestion {
   value: string
   kind: SuggestionKind
+  /** 3-letter BWF/IOC code for country suggestions (e.g. "THA"). */
+  code?: string
 }
 
 /** The segment being typed, with its offsets in `query`. Offsets bound the
@@ -47,6 +50,7 @@ export function buildSuggestions(
   if (!q) return []
 
   const seen = new Set<string>()
+  const aliasCodes = new Set(countryCodesForTerm(q))
   const scored: Array<{ suggestion: Suggestion; score: number }> = []
   for (const candidate of candidates) {
     const value = candidate.value.trim()
@@ -54,17 +58,32 @@ export function buildSuggestions(
     const lc = value.toLowerCase()
     // Nothing left to complete once the term already spells the candidate out.
     if (lc === q) continue
-    const score = lc.indexOf(q)
+    let score = lc.indexOf(q)
+    if (candidate.kind === 'country' && candidate.code) {
+      const codeLc = candidate.code.toLowerCase()
+      const codeIdx = codeLc.indexOf(q)
+      if (codeIdx !== -1 && (score === -1 || codeIdx < score)) score = codeIdx
+      if (score === -1 && aliasCodes.has(codeLc)) score = 0
+    }
     if (score === -1) continue
-    if (seen.has(lc)) continue
-    seen.add(lc)
-    scored.push({ suggestion: { value, kind: candidate.kind }, score })
+    const key = `${candidate.kind}:${lc}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const suggestion: Suggestion = candidate.code
+      ? { value, kind: candidate.kind, code: candidate.code }
+      : { value, kind: candidate.kind }
+    scored.push({ suggestion, score })
   }
 
-  // Prefix match (index 0) first, then the earliest match, then alphabetical.
+  // Prefix match (index 0) first; on equal score keep countries ahead of
+  // players so a prefix like "ch" or "th" isn't starved out by player names,
+  // then alphabetical.
+  const kindRank = (k: SuggestionKind) => (k === 'country' ? 0 : 1)
   scored.sort(
     (a, b) =>
-      a.score - b.score || a.suggestion.value.localeCompare(b.suggestion.value),
+      a.score - b.score ||
+      kindRank(a.suggestion.kind) - kindRank(b.suggestion.kind) ||
+      a.suggestion.value.localeCompare(b.suggestion.value),
   )
   return scored.slice(0, limit).map((s) => s.suggestion)
 }
@@ -91,6 +110,10 @@ export function candidatesFromMatches(
       for (const p of [...m.team1, ...m.team2]) {
         const name = playerName(p.name ?? '')
         if (name) out.push({ value: name, kind: 'player' })
+        if (p.country?.trim()) {
+          const code = p.country.trim().toUpperCase()
+          out.push({ value: countryDisplayName(code), kind: 'country', code })
+        }
       }
     }
   }
@@ -116,6 +139,11 @@ export function candidatesFromBracketHtml(html: string): Suggestion[] {
   doc.querySelectorAll(BRACKET_NAME_SELECTOR).forEach((el) => {
     const name = playerName(el.textContent ?? '')
     if (name) out.push({ value: name, kind: 'player' })
+    const rawCountry = el.getAttribute('data-country')?.trim()
+    if (rawCountry) {
+      const code = rawCountry.toUpperCase()
+      out.push({ value: countryDisplayName(code), kind: 'country', code })
+    }
   })
   return out
 }

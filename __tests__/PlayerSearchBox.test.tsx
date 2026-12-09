@@ -144,3 +144,25 @@ it('uses a removable, still editable chip for a selected player', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Clear selected player' }))
   expect(onChange).toHaveBeenCalledWith('')
 })
+
+it('suggests countries in their own group and fills the country name on selection', () => {
+  function CountryHarness() {
+    const [q, setQ] = useState('')
+    const candidates: Suggestion[] = [
+      { value: 'Nattha Suksawat', kind: 'player' },
+      { value: 'Thailand', kind: 'country', code: 'THA' },
+    ]
+    return (
+      <LanguageProvider>
+        <PlayerSearchBox value={q} onChange={setQ} candidates={candidates} />
+        <output data-testid="query">{q}</output>
+      </LanguageProvider>
+    )
+  }
+  render(<CountryHarness />)
+  type('tha')
+  expect(screen.getByRole('group', { name: 'Countries' })).toHaveTextContent('Thailand')
+  expect(screen.getByRole('group', { name: 'Countries' })).toHaveTextContent('THA')
+  fireEvent.mouseDown(screen.getByText('Thailand'))
+  expect(query()).toBe('Thailand')
+})
