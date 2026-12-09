@@ -1802,15 +1802,16 @@ export default function Home() {
           {hasLiveData && (
             <button
               onClick={() => setViewMode('live')}
-              className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+              aria-label={`${t('liveMatches')} (${liveMatchCount})`}
+              title={`${t('liveMatches')} (${liveMatchCount})`}
+              className={`px-[5px] sm:px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
                 viewMode === 'live'
                   ? 'border-[var(--brand)] text-[var(--brand-fg)]'
                   : 'border-transparent text-[var(--muted)] hover:text-[var(--fg)]'
               }`}
             >
-              <span className="ms-live-badge">{t('live')}</span>
-              {t('liveMatches')}
-              <span className="opacity-70">({liveMatchCount})</span>
+              <span className="ms-live-badge !mr-0">{t('live')}</span>
+              <span className="opacity-70 tabular-nums">{liveMatchCount}</span>
             </button>
           )}
           {customTabs.length > 0 && (
