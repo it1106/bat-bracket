@@ -80,6 +80,33 @@ function reportJoin(
   })
 }
 
+/**
+ * Whether a court belongs to a given schedule row.
+ *
+ * A court in play joins on player-id overlap, because the schedule's player ids
+ * are often partial (a missing id, a "Bye", a name the scrape could not resolve)
+ * and the draw guard already rules out cross-event collisions.
+ *
+ * A held final is different: it is a result, and a result belongs to exactly one
+ * fixture. The winner carries the same player ids into their next round, whose
+ * row is still unplayed (`winner: null`) and shares the draw code, so overlap
+ * alone would put the finished scoreline on a match that has not started -- the
+ * spec's anti-goal. Require the row's players to be exactly the ones who played
+ * it. If the scrape's ids for that row are partial the hold is simply dropped,
+ * which shows no score rather than the wrong one.
+ */
+function courtJoinsRow(live: CourtLive, schedIds: Set<string>): boolean {
+  const courtIds = new Set(live.playerIds.filter((id) => id))
+  let overlaps = false
+  courtIds.forEach((id) => { if (schedIds.has(id)) overlaps = true })
+  if (!overlaps) return false
+  if (!live.heldFinal) return true
+  if (courtIds.size !== schedIds.size) return false
+  let all = true
+  courtIds.forEach((id) => { if (!schedIds.has(id)) all = false })
+  return all
+}
+
 export function matchLiveCourt(
   m: MatchEntry,
   map: Map<string, CourtLive>,
@@ -104,11 +131,7 @@ export function matchLiveCourt(
     const key = normalizeCourtName(m.court)
     if (key) {
       const live = map.get(key)
-      if (
-        live &&
-        live.playerIds.some((id) => id && schedIds.has(id)) &&
-        eventMatches(m.draw, live.event)
-      ) {
+      if (live && courtJoinsRow(live, schedIds) && eventMatches(m.draw, live.event)) {
         return live
       }
     }
@@ -118,10 +141,7 @@ export function matchLiveCourt(
   // matches instead of a real court number. Scan all live records.
   const liveValues = Array.from(map.values())
   for (const live of liveValues) {
-    if (
-      live.playerIds.some((id) => id && schedIds.has(id)) &&
-      eventMatches(m.draw, live.event)
-    ) {
+    if (courtJoinsRow(live, schedIds) && eventMatches(m.draw, live.event)) {
       return live
     }
   }

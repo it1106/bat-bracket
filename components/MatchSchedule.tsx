@@ -51,7 +51,7 @@ interface Props {
   onPlayerClick?: (playerId: string) => void
   onH2HClick?: (h2hUrl: string, m: MatchEntry) => void
   /** Courts in play now. Drives playing order, so it must exclude held finals. */
-  liveByCourt?: Map<string, CourtLive>
+  liveCourts?: Map<string, CourtLive>
   /**
    * Completed scorelines held after their court was recycled, keyed by matchId
    * (BWF only — see the spec's §3). Merged in for rendering a result, but
@@ -226,7 +226,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, heldFinals, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, linkedMatchKey, onOpenMatchDetail, onClubFilter }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveCourts, heldFinals, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, linkedMatchKey, onOpenMatchDetail, onClubFilter }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -455,15 +455,15 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   const { targetKey, registerTargetRef, isTargetInView, scrollToTarget } =
     useFirstUnplayed(displayGroups, playerQuery, playerClubMap)
   const playingOrder = useMemo(
-    () => computePlayingOrder({ groups: venueGroups, liveByCourt: liveByCourt ?? null }),
-    [venueGroups, liveByCourt],
+    () => computePlayingOrder({ groups: venueGroups, liveByCourt: liveCourts ?? null }),
+    [venueGroups, liveCourts],
   )
   // Scorelines to render: live courts plus any held finals. Kept separate from
   // the map handed to computePlayingOrder above, which must see live courts
   // only.
   const liveForRender = useMemo(
-    () => (liveByCourt ? mergeLiveView({ courts: liveByCourt, finals: heldFinals ?? new Map() }) : null),
-    [liveByCourt, heldFinals],
+    () => (liveCourts ? mergeLiveView({ courts: liveCourts, finals: heldFinals ?? new Map() }) : null),
+    [liveCourts, heldFinals],
   )
   const seenMatchIds = useRef<Set<string>>(new Set())
   const nextOppMap = useMemo(() => buildNextOppMap(displayGroups), [displayGroups])

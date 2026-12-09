@@ -802,3 +802,109 @@ describe('matchLiveCourt join diagnostics', () => {
     expect(withDiag).toBe(withOut)
   })
 })
+
+// Spec §3 says a held final is shown "for that fixture". A result belongs to
+// exactly one match, but the winner carries the same player ids into their next
+// round, whose row is still unplayed (winner null) and shares the draw code --
+// so matching a held court on player-id overlap alone puts a finished scoreline
+// on a match that has not started. That is the spec's anti-goal, "A BWF
+// player's score appearing on the wrong match".
+describe('a held final belongs to one fixture only', () => {
+  // Winner 87912 beat 35596 in the R32, from the observed Singapore feed.
+  const heldR32 = (): CourtLive => live({
+    matchId: 1581, courtKey: '0gai1', courtName: '0G.AI 1', event: 'MS-U19',
+    playerIds: ['87912', '35596'], winner: 1, heldFinal: true,
+    setScores: [{ t1: 21, t2: 8, winner: 1 }, { t1: 21, t2: 9, winner: 1 }],
+  })
+  const heldMap = () => new Map([['held:1581', heldR32()]])
+
+  const r32Row = (over: Partial<MatchEntry> = {}): MatchEntry => entry({
+    draw: 'MS-U19', round: 'R32', court: 'Now playing',
+    team1: [{ name: 'Winner', playerId: '87912' }],
+    team2: [{ name: 'Loser', playerId: '35596' }],
+    ...over,
+  })
+
+  it('still joins its own fixture', () => {
+    expect(matchLiveCourt(r32Row(), heldMap())?.matchId).toBe(1581)
+  })
+
+  it('does not join the winner next-round row in the same draw', () => {
+    const r16 = entry({
+      draw: 'MS-U19', round: 'R16', court: 'Now playing',
+      team1: [{ name: 'Winner', playerId: '87912' }],
+      team2: [{ name: 'Fresh Opponent', playerId: '11111' }],
+    })
+    expect(matchLiveCourt(r16, heldMap())).toBeNull()
+  })
+
+  it('does not join the loser row in another draw they are still in', () => {
+    const otherDraw = entry({
+      draw: 'MS-U19', round: 'R16', court: 'Now playing',
+      team1: [{ name: 'Loser', playerId: '35596' }],
+      team2: [{ name: 'Someone', playerId: '22222' }],
+    })
+    expect(matchLiveCourt(otherDraw, heldMap())).toBeNull()
+  })
+
+  it('does not join a doubles pair next-round row', () => {
+    const heldDoubles = new Map([['held:1124', live({
+      matchId: 1124, courtKey: '0gai2', courtName: '0G.AI 2', event: 'GD U15',
+      playerIds: ['41864', '33317', '55501', '55502'], winner: 1, heldFinal: true,
+      setScores: [{ t1: 21, t2: 15, winner: 1 }, { t1: 21, t2: 12, winner: 1 }],
+    })]])
+    const nextRound = entry({
+      draw: 'GD U15', round: 'SF', court: 'Now playing',
+      team1: [{ name: 'P1', playerId: '41864' }, { name: 'P2', playerId: '33317' }],
+      team2: [{ name: 'N1', playerId: '77701' }, { name: 'N2', playerId: '77702' }],
+    })
+    expect(matchLiveCourt(nextRound, heldDoubles)).toBeNull()
+  })
+
+  it('still joins its own doubles fixture', () => {
+    const heldDoubles = new Map([['held:1124', live({
+      matchId: 1124, event: 'GD U15',
+      playerIds: ['41864', '33317', '55501', '55502'], winner: 1, heldFinal: true,
+      setScores: [{ t1: 21, t2: 15, winner: 1 }],
+    })]])
+    const ownRow = entry({
+      draw: 'GD U15', round: 'QF', court: 'Now playing',
+      team1: [{ name: 'P1', playerId: '41864' }, { name: 'P2', playerId: '33317' }],
+      team2: [{ name: 'O1', playerId: '55501' }, { name: 'O2', playerId: '55502' }],
+    })
+    expect(matchLiveCourt(ownRow, heldDoubles)?.matchId).toBe(1124)
+  })
+
+  // Guards the size half of the check, which the cases above do not reach: when
+  // the feed captured only one of the two players, the court's ids are a subset
+  // of the next-round row's, so "every court id is in the row" is true and only
+  // the count rules it out.
+  it('does not join a next-round row when the held court captured one id only', () => {
+    const partialHeld = new Map([['held:1581', live({
+      matchId: 1581, event: 'MS-U19', playerIds: ['87912'], winner: 1, heldFinal: true,
+      setScores: [{ t1: 21, t2: 8, winner: 1 }],
+    })]])
+    const r16 = entry({
+      draw: 'MS-U19', round: 'R16', court: 'Now playing',
+      team1: [{ name: 'Winner', playerId: '87912' }],
+      team2: [{ name: 'Fresh Opponent', playerId: '11111' }],
+    })
+    expect(matchLiveCourt(r16, partialHeld)).toBeNull()
+  })
+
+  // The restriction must apply to held finals only: a court genuinely in play
+  // still joins on overlap, because the scrape's player ids are often partial.
+  it('leaves a live court joining on overlap alone', () => {
+    const liveCourt = new Map([['0gai1', live({
+      matchId: 1581, courtKey: '0gai1', event: 'MS-U19',
+      playerIds: ['87912', '35596'],
+    })]])
+    const partialRow = entry({
+      draw: 'MS-U19', round: 'R32', court: 'Now playing',
+      team1: [{ name: 'Winner', playerId: '87912' }],
+      team2: [{ name: 'Unknown', playerId: '' }],
+    })
+    expect(matchLiveCourt(partialRow, liveCourt)?.matchId).toBe(1581)
+  })
+})
+

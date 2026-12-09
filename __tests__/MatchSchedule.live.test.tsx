@@ -32,7 +32,7 @@ const live = (over: Partial<CourtLive> = {}): CourtLive => ({
 
 function renderWith(
   m: MatchEntry,
-  liveByCourt?: Map<string, CourtLive>,
+  liveCourts?: Map<string, CourtLive>,
   heldFinals?: Map<number, CourtLive>,
 ) {
   return render(
@@ -41,7 +41,7 @@ function renderWith(
         groups={[group(m)]}
         days={[]} selectedDay="" onDayChange={() => {}}
         loading={false} playerQuery=""
-        liveByCourt={liveByCourt}
+        liveCourts={liveCourts}
         heldFinals={heldFinals}
       />
     </LanguageProvider>,
@@ -359,7 +359,7 @@ describe('MatchSchedule — playing order', () => {
     // computePlayingOrder treats any matchLiveCourt hit as on-court, so a held
     // final reaching it would rank a finished match as still playing and
     // reshuffle the queue. MatchSchedule therefore hands playing order
-    // liveByCourt alone, never the merged view. Spec §3 / plan Review Focus 2.
+    // liveCourts alone, never the merged view. Spec §3 / plan Review Focus 2.
     it('does not disturb playing order', () => {
       const multi = (matches: MatchEntry[]): MatchScheduleGroup[] =>
         [{ type: 'time', time: '10:00', matches }]
@@ -375,7 +375,7 @@ describe('MatchSchedule — playing order', () => {
               groups={multi(matches())}
               days={[]} selectedDay="" onDayChange={() => {}}
               loading={false} playerQuery=""
-              liveByCourt={new Map()}
+              liveCourts={new Map()}
               heldFinals={heldFinals}
             />
           </LanguageProvider>,

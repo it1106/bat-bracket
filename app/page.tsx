@@ -305,12 +305,14 @@ export default function Home() {
   // final entering or expiring would otherwise look like a completion and fire
   // a spurious fresh=1 refetch (and rank a finished match as on-court).
   const liveCourts = liveView.courts
-  // Scorelines to render: live courts plus held finals.
-  const liveByCourt = useMemo(() => mergeLiveView(liveView), [liveView])
+  // Scorelines to render: live courts plus held finals. Named for the merge
+  // so it cannot be confused with liveCourts above, or with MatchSchedule's
+  // liveCourts prop, which is live-only.
+  const mergedLiveByCourt = useMemo(() => mergeLiveView(liveView), [liveView])
 
   const liveGroups: MatchScheduleGroup[] = matchGroups
     .map((g) => {
-      const matches = g.matches.filter((m) => matchLiveCourt(m, liveByCourt) !== null)
+      const matches = g.matches.filter((m) => matchLiveCourt(m, mergedLiveByCourt) !== null)
       if (g.type === 'time') return { type: 'time' as const, time: g.time, matches }
       return { type: 'court' as const, court: g.court, matches }
     })
@@ -366,8 +368,8 @@ export default function Home() {
   const exactPlayer = tournamentPlayerCandidates.find(hit => playerNameKey(hit.value) === playerNameKey(playerQuery))
   const nextPlayerSchedule = useMemo(() => exactPlayer
     ? findPlayerSchedule(matchDays, allDayGroups, exactPlayer.value, getTodayIso(),
-      (match, day) => day.date === selectedDay && matchLiveCourt(match, liveByCourt) !== null)
-    : undefined, [exactPlayer, matchDays, allDayGroups, selectedDay, liveByCourt])
+      (match, day) => day.date === selectedDay && matchLiveCourt(match, mergedLiveByCourt) !== null)
+    : undefined, [exactPlayer, matchDays, allDayGroups, selectedDay, mergedLiveByCourt])
 
   // The schedule can suggest players from other dates; compound filters,
   // live results, and brackets still use candidates in their own view.
@@ -402,10 +404,10 @@ export default function Home() {
         (!excludeCompleted || m.winner === null),
     )
     return crossDate ? [...candidatesFromMatches(shown), ...tournamentPlayerCandidates] : candidatesFromMatches(shown)
-    // liveGroups is derived from matchGroups + liveByCourt on every render,
+    // liveGroups is derived from matchGroups + mergedLiveByCourt on every render,
     // so depend on those rather than on the new array it returns.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, matchGroups, liveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted, tournamentPlayerCandidates])
+  }, [viewMode, matchGroups, mergedLiveByCourt, eventBundle, bracketCandidates, searchPrefix, playerClubMap, excludeCompleted, tournamentPlayerCandidates])
 
   useEffect(() => {
     if (viewMode === 'live' && !hasLiveData) setViewMode('matches')
@@ -466,7 +468,7 @@ export default function Home() {
   // update rather than per render, and each distinct line is logged once.
   const liveDiagSeenRef = useRef<Set<string>>(new Set())
   useEffect(() => {
-    if (!isBwf || liveByCourt.size === 0) return
+    if (!isBwf || mergedLiveByCourt.size === 0) return
     const seen = liveDiagSeenRef.current
     const once = (key: string, line: string, info: unknown) => {
       if (seen.has(key)) return
@@ -486,9 +488,9 @@ export default function Home() {
       ),
     }
     for (const g of matchGroups) {
-      for (const m of g.matches) matchLiveCourt(m, liveByCourt, diag)
+      for (const m of g.matches) matchLiveCourt(m, mergedLiveByCourt, diag)
     }
-  }, [isBwf, liveByCourt, matchGroups])
+  }, [isBwf, mergedLiveByCourt, matchGroups])
 
   // Periodic background refresh of the viewed day's schedule. The SignalR
   // completion refetch above only fires while a match is on court; when nothing
@@ -2066,7 +2068,7 @@ export default function Home() {
           }}
           eventToPlayoffDrawNum={eventToPlayoffDrawNum}
           playerClubMap={playerClubMap}
-          liveByCourt={liveCourts}
+          liveCourts={liveCourts}
           heldFinals={liveView.finals}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
@@ -2102,7 +2104,7 @@ export default function Home() {
             excludeCompleted={false}
             highlightMatches={false}
             playerClubMap={playerClubMap}
-            liveByCourt={liveCourts}
+            liveCourts={liveCourts}
             heldFinals={liveView.finals}
             tournamentId={selectedTournament}
             tournamentName={tournamentName}
@@ -2130,7 +2132,7 @@ export default function Home() {
           }}
           showJumpToNext={false}
           playerClubMap={playerClubMap}
-          liveByCourt={liveCourts}
+          liveCourts={liveCourts}
           heldFinals={liveView.finals}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
