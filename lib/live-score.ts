@@ -13,6 +13,13 @@ export interface CourtLive {
   team1Points: number
   team2Points: number
   durationSec: number
+  /**
+   * Set only on a completed scoreline being held client-side after its court
+   * was recycled to the next match (see useLiveScore). Never set on a court
+   * that is genuinely in play, so renderers can show the final score without
+   * the live styling. Absent on everything the feed itself produces.
+   */
+  heldFinal?: true
 }
 
 export function normalizeCourtName(name: string): string {
@@ -30,9 +37,53 @@ function eventMatches(draw: string, event: string): boolean {
   return draw.trim().toLowerCase() === event.trim().toLowerCase()
 }
 
+/**
+ * Optional observer for why a court was or was not joined.
+ *
+ * Only ever passed on the BWF path, so BAT does not execute any of it — the
+ * reporting below is skipped entirely when this is absent, which is the default
+ * for every existing caller.
+ *
+ * It exists because both failure modes of the event guard are silent. A draw
+ * code that differs on the two sides refuses the court and the match simply
+ * shows nothing; a draw code that is *blank* on either side switches the guard
+ * off and leaves the join resting on player id alone, which is the one way this
+ * feature could show a wrong score. See the spec's §2.
+ */
+export interface LiveJoinDiag {
+  /** Player ids overlapped, but the draw and event codes differed. */
+  onEventRejected?(info: { matchId: number; draw: string; event: string; courtName: string }): void
+  /** Joined with the event guard effectively off, because one side was blank. */
+  onBlankEvent?(info: { matchId: number; draw: string; event: string; courtName: string }): void
+}
+
+/**
+ * Pure observation: reports what the guards did without influencing them.
+ * Runs before the real logic below so it cannot change the outcome.
+ */
+function reportJoin(
+  m: MatchEntry,
+  map: Map<string, CourtLive>,
+  schedIds: Set<string>,
+  diag: LiveJoinDiag,
+): void {
+  map.forEach((live) => {
+    if (!live.playerIds.some((id) => id && schedIds.has(id))) return
+    const info = {
+      matchId: live.matchId,
+      draw: m.draw,
+      event: live.event,
+      courtName: live.courtName,
+    }
+    if (!m.draw || !live.event) diag.onBlankEvent?.(info)
+    else if (!eventMatches(m.draw, live.event)) diag.onEventRejected?.(info)
+  })
+}
+
 export function matchLiveCourt(
   m: MatchEntry,
   map: Map<string, CourtLive>,
+  diag?: LiveJoinDiag,
 ): CourtLive | null {
   // No nowPlaying gate: SignalR is the source of truth for what's actually live,
   // so a stale scrape can be rescued by the live feed. The draw/event join below
@@ -46,6 +97,8 @@ export function matchLiveCourt(
     [...m.team1, ...m.team2].map((p) => p.playerId).filter(Boolean),
   )
   if (schedIds.size === 0) return null
+
+  if (diag) reportJoin(m, map, schedIds, diag)
 
   if (m.court) {
     const key = normalizeCourtName(m.court)
@@ -75,9 +128,42 @@ export function matchLiveCourt(
   return null
 }
 
+/**
+ * Key prefix for a held final inside a merged view. It contains a colon, which
+ * normalizeCourtName strips, so no real court name can ever normalize to one of
+ * these keys — a held final is therefore unreachable by matchLiveCourt's court
+ * fast path and can only be found by its player-id fallback scan, which still
+ * applies the event guard.
+ */
+const HELD_KEY_PREFIX = 'held:'
+
+/**
+ * One map for rendering: live courts plus any held finals.
+ *
+ * Only for consumers that read a scoreline. Anything that treats a court's
+ * appearance or disappearance as an event must use `courts` alone — see
+ * LiveScoreView in lib/useLiveScore.ts for why.
+ */
+export function mergeLiveView(view: {
+  courts: Map<string, CourtLive>
+  finals: Map<number, CourtLive>
+}): Map<string, CourtLive> {
+  if (view.finals.size === 0) return view.courts
+  const merged = new Map(view.courts)
+  view.finals.forEach((court, matchId) => {
+    merged.set(`${HELD_KEY_PREFIX}${matchId}`, court)
+  })
+  return merged
+}
+
 interface RawTeam {
   P?: number
   P1ID?: number; P2ID?: number; P3ID?: number
+  // BWF's own member ids, which are what the BWF day-schedule scrape stores as
+  // MatchPlayer.playerId. P*ID is TournamentSoftware's internal per-tournament
+  // id and belongs to a different space entirely. Observed empty forms:
+  // a singles slot sends "" with P*ID 0, the unused third slot sends null.
+  P1MEMID?: string | null; P2MEMID?: string | null; P3MEMID?: string | null
 }
 interface RawCourt {
   N?: string; MID?: number; D?: number; W?: 0 | 1 | 2
@@ -87,8 +173,24 @@ interface RawCourt {
   LSC?: { GMNO: number; STNO: number; T1: number; T2: number } | null
 }
 
-function teamIds(t: RawTeam | undefined): string[] {
+/**
+ * Which id space to read out of the feed. BAT's schedule scrape stores
+ * TournamentSoftware ids, so it reads `P*ID`; BWF's stores BWF member ids, so
+ * it reads `P*MEMID`. Never read both: `P*ID` values sit in the 3000s and BWF
+ * member ids share that range, so a union lets a BWF player's member id match
+ * some other court's `P*ID` in the same event and join the wrong match.
+ */
+export type LiveIdField = 'id' | 'memid'
+
+function teamIds(t: RawTeam | undefined, idField: LiveIdField = 'id'): string[] {
   if (!t) return []
+  if (idField === 'memid') {
+    // Filter before coercion: String(null) would put the literal "null" into
+    // playerIds, where it could match another "null" and join two unrelated
+    // matches.
+    return [t.P1MEMID, t.P2MEMID, t.P3MEMID]
+      .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+  }
   return [t.P1ID, t.P2ID, t.P3ID]
     .filter((id): id is number => typeof id === 'number' && id > 0)
     .map(String)
@@ -117,6 +219,7 @@ type Events = {
 export class LiveScoreClient {
   private listeners: { [K in keyof Events]: Events[K][] } = { scoreboard: [], state: [] }
   private tournamentId: string | null = null
+  private idField: LiveIdField = 'id'
   private state: State = 'idle'
   private ws: WebSocket | null = null
   private connectionToken: string | null = null
@@ -131,8 +234,9 @@ export class LiveScoreClient {
     this.listeners[ev].push(cb)
   }
 
-  connect(tournamentId: string) {
+  connect(tournamentId: string, idField: LiveIdField = 'id') {
     this.tournamentId = tournamentId
+    this.idField = idField
     this.setState('negotiating')
     void this.doNegotiate()
   }
@@ -278,7 +382,7 @@ export class LiveScoreClient {
 
     // Response to our joinScoreboardNew RPC carries the initial snapshot in `R`.
     if (m.R && typeof m.R === 'object') {
-      const courts = normalizePayload(m.R)
+      const courts = normalizePayload(m.R, this.idField)
       if (courts.length > 0) {
         this.sawCourts = true
         if (this.state !== 'active') this.setState('active')
@@ -294,7 +398,7 @@ export class LiveScoreClient {
       }
       if ((inv.H ?? '').toLowerCase() === hubLower && inv.M === 'sendScoreboard') {
         const payload = Array.isArray(inv.A) ? inv.A[0] : null
-        const courts = normalizePayload(payload)
+        const courts = normalizePayload(payload, this.idField)
         if (courts.length > 0) {
           this.sawCourts = true
           if (this.state !== 'active') this.setState('active')
@@ -324,7 +428,7 @@ export class LiveScoreClient {
   }
 }
 
-export function normalizePayload(raw: unknown): CourtLive[] {
+export function normalizePayload(raw: unknown, idField: LiveIdField = 'id'): CourtLive[] {
   if (!raw || typeof raw !== 'object') return []
   const cs = (raw as { CS?: unknown }).CS
   if (!Array.isArray(cs)) return []
@@ -345,7 +449,7 @@ export function normalizePayload(raw: unknown): CourtLive[] {
       courtName: name,
       matchId: mid,
       event: typeof item.E === 'string' ? item.E : '',
-      playerIds: [...teamIds(item.T1), ...teamIds(item.T2)],
+      playerIds: [...teamIds(item.T1, idField), ...teamIds(item.T2, idField)],
       setScores,
       current,
       serving: 0,

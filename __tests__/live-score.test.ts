@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { normalizeCourtName, matchLiveCourt, type CourtLive } from '@/lib/live-score'
+import { normalizeCourtName, matchLiveCourt, type CourtLive, type LiveJoinDiag } from '@/lib/live-score'
 import type { MatchEntry } from '@/lib/types'
 
 function entry(over: Partial<MatchEntry> = {}): MatchEntry {
@@ -198,6 +198,258 @@ describe('normalizePayload', () => {
     expect(normalizePayload(null)).toEqual([])
     expect(normalizePayload({})).toEqual([])
     expect(normalizePayload({ S: 1 })).toEqual([])
+  })
+})
+
+// BWF reads a different id space out of the same feed. Every payload below is
+// taken from a live probe of 0G.AI Singapore Junior International Series 2026
+// on 2026-12-09, not invented — see
+// docs/superpowers/specs/2026-12-09-bwf-live-scores-design.md §1.
+describe('normalizePayload with idField', () => {
+  // CID 1, "0G.AI 1", BS U13 R32. Singles: the partner slot sends "" / 0 and
+  // the unused third slot sends null / 0.
+  const bwfSingles = {
+    CID: 1, N: '0G.AI 1', MID: 216, E: 'BS U13', R: 'R32', W: 0, D: 15,
+    T1: {
+      P: 0,
+      P1ID: 3823, P1MEMID: '41864', P1N: 'SU, You Ren',
+      P2ID: 0, P2MEMID: '', P2N: '',
+      P3ID: 0, P3MEMID: null, P3N: null,
+    },
+    T2: {
+      P: 0,
+      P1ID: 3565, P1MEMID: '33317', P1N: 'HOTA Pratit',
+      P2ID: 0, P2MEMID: '', P2N: '',
+      P3ID: 0, P3MEMID: null, P3N: null,
+    },
+    SCS: [{ W: 2, T1: 9, T2: 21 }, { W: 0, T1: 7, T2: 9 }],
+    LSC: null,
+  }
+
+  // CID 2, "0G.AI 4", GD U15 R16 — a real doubles court. Both P1 and P2 are
+  // populated in BOTH id spaces; P3 stays empty.
+  const bwfDoubles = {
+    CID: 2, N: '0G.AI 4', MID: 1124, E: 'GD U15', R: 'R16', W: 0, D: 8,
+    T1: {
+      P: 0,
+      P1ID: 3723, P1MEMID: '41563', P1N: 'LIM Sarah Le En',
+      P2ID: 3722, P2MEMID: '37023', P2N: 'NG Faith',
+      P3ID: 0, P3MEMID: null, P3N: null,
+    },
+    T2: {
+      P: 0,
+      P1ID: 3409, P1MEMID: '10292', P1N: 'AMARA, Alisha Artha',
+      P2ID: 3410, P2MEMID: '36381', P2N: 'SUTANTO, Florence Alicia',
+      P3ID: 0, P3MEMID: null, P3N: null,
+    },
+    SCS: [{ W: 2, T1: 4, T2: 21 }, { W: 0, T1: 5, T2: 10 }],
+    LSC: null,
+  }
+
+  it("idField 'memid' reads BWF member ids, which are what the schedule stores", () => {
+    const [c] = normalizePayload({ S: 1, CS: [bwfSingles] }, 'memid')
+    expect(c.playerIds).toEqual(['41864', '33317'])
+  })
+
+  it("idField 'id' reads TournamentSoftware ids from the same payload", () => {
+    const [c] = normalizePayload({ S: 1, CS: [bwfSingles] }, 'id')
+    expect(c.playerIds).toEqual(['3823', '3565'])
+  })
+
+  it('defaults to the id space, so BAT callers are unaffected', () => {
+    const [withArg] = normalizePayload({ S: 1, CS: [bwfSingles] }, 'id')
+    const [withoutArg] = normalizePayload({ S: 1, CS: [bwfSingles] })
+    expect(withoutArg.playerIds).toEqual(withArg.playerIds)
+  })
+
+  it('collects both partners on a doubles court, in either id space', () => {
+    const [byMem] = normalizePayload({ S: 1, CS: [bwfDoubles] }, 'memid')
+    expect(byMem.playerIds).toEqual(['41563', '37023', '10292', '36381'])
+
+    const [byId] = normalizePayload({ S: 1, CS: [bwfDoubles] }, 'id')
+    expect(byId.playerIds).toEqual(['3723', '3722', '3409', '3410'])
+  })
+
+  it('never yields more than two ids per side when P3 is empty', () => {
+    const [c] = normalizePayload({ S: 1, CS: [bwfDoubles] }, 'memid')
+    expect(c.playerIds).toHaveLength(4)
+  })
+
+  // The three empty forms the feed actually sends. A String(null) leak would
+  // put the literal "null" into playerIds, where two unrelated matches could
+  // match each other on it.
+  it('drops empty-string, null and zero id slots without coercing them', () => {
+    const [byMem] = normalizePayload({ S: 1, CS: [bwfSingles] }, 'memid')
+    expect(byMem.playerIds).not.toContain('null')
+    expect(byMem.playerIds).not.toContain('')
+    expect(byMem.playerIds).not.toContain('0')
+    expect(byMem.playerIds).not.toContain('undefined')
+
+    const [byId] = normalizePayload({ S: 1, CS: [bwfSingles] }, 'id')
+    expect(byId.playerIds).not.toContain('0')
+  })
+
+  it('contributes nothing from a team whose memid slots are all empty', () => {
+    const blank = {
+      ...bwfSingles,
+      T1: { P: 0, P1ID: 3823, P1MEMID: null, P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    }
+    const [c] = normalizePayload({ S: 1, CS: [blank] }, 'memid')
+    expect(c.playerIds).toEqual(['33317'])
+  })
+
+  // MID -1 is the interstitial frame the feed sends while a court is being
+  // reassigned to the next match: W back to 0, SCS emptied. Observed on
+  // CID 2 at 02:46:30 going 1124 -> -1 -> 214. Dropping it is load-bearing:
+  // it is what removes the court from the live map and trips the completion
+  // branch in app/page.tsx. See spec §3.
+  it('drops the MID -1 court-reassignment frame', () => {
+    const reassigning = { ...bwfDoubles, MID: -1, W: 0, SCS: [] }
+    expect(normalizePayload({ S: 1, CS: [reassigning] }, 'memid')).toEqual([])
+  })
+
+  it('keeps a completed court whose W has gone non-zero, with its sets intact', () => {
+    const finished = {
+      ...bwfDoubles,
+      W: 2,
+      SCS: [{ W: 2, T1: 4, T2: 21 }, { W: 2, T1: 6, T2: 21 }],
+    }
+    const [c] = normalizePayload({ S: 1, CS: [finished] }, 'memid')
+    expect(c.matchId).toBe(1124)
+    expect(c.winner).toBe(2)
+    expect(c.setScores).toEqual([
+      { t1: 4, t2: 21, winner: 2 },
+      { t1: 6, t2: 21, winner: 2 },
+    ])
+  })
+})
+
+// BWF court names never normalize to the same key as the BWF schedule's, so
+// the court fast-path always misses and the player-id fallback carries the
+// whole join. Spec §2 documents why that is accepted rather than fixed.
+describe('matchLiveCourt BWF join via the fallback path', () => {
+  const bwfCourt = {
+    CID: 1, N: '0G.AI 1', MID: 216, E: 'BS U13', R: 'R32', W: 0, D: 15,
+    T1: { P: 0, P1ID: 3823, P1MEMID: '41864', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    T2: { P: 0, P1ID: 3565, P1MEMID: '33317', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    SCS: [{ W: 0, T1: 7, T2: 9 }], LSC: null,
+  }
+
+  function bwfMap(over: Record<string, unknown> = {}) {
+    const courts = normalizePayload({ S: 1, CS: [{ ...bwfCourt, ...over }] }, 'memid')
+    return new Map(courts.map((c) => [c.courtKey, c]))
+  }
+
+  function bwfEntry(over: Partial<MatchEntry> = {}): MatchEntry {
+    return entry({
+      draw: 'BS U13',
+      court: 'Court C1',
+      team1: [{ name: 'You Ren SU', playerId: '41864' }],
+      team2: [{ name: 'Pratit HOTA', playerId: '33317' }],
+      ...over,
+    })
+  }
+
+  it('the two sides normalize to different court keys, so the fast path cannot hit', () => {
+    expect(normalizeCourtName('Court C1')).toBe('c1')
+    expect(normalizeCourtName('0G.AI 1')).toBe('0gai1')
+    expect(normalizeCourtName('Court C1')).not.toBe(normalizeCourtName('0G.AI 1'))
+  })
+
+  it('joins anyway, on player-id overlap plus a matching event', () => {
+    const hit = matchLiveCourt(bwfEntry(), bwfMap())
+    expect(hit).not.toBeNull()
+    expect(hit!.matchId).toBe(216)
+    // Proof it came through the fallback: the key the entry's court yields is
+    // not in the map at all.
+    expect(bwfMap().has('c1')).toBe(false)
+  })
+
+  it('joins on one overlapping player when the other id is absent', () => {
+    const hit = matchLiveCourt(
+      bwfEntry({ team1: [{ name: 'You Ren SU', playerId: '41864' }], team2: [{ name: '?', playerId: '' }] }),
+      bwfMap(),
+    )
+    expect(hit!.matchId).toBe(216)
+  })
+
+  it('refuses a different event even with full player-id overlap', () => {
+    expect(matchLiveCourt(bwfEntry({ draw: 'GS U15' }), bwfMap())).toBeNull()
+    expect(matchLiveCourt(bwfEntry(), bwfMap({ E: 'GS U15' }))).toBeNull()
+  })
+
+  it('refuses a finished match, whatever the feed says', () => {
+    expect(matchLiveCourt(bwfEntry({ winner: 1 }), bwfMap())).toBeNull()
+  })
+
+  it('refuses when no player id overlaps', () => {
+    const other = bwfEntry({
+      team1: [{ name: 'X', playerId: '99991' }],
+      team2: [{ name: 'Y', playerId: '99992' }],
+    })
+    expect(matchLiveCourt(other, bwfMap())).toBeNull()
+  })
+
+  // eventMatches returns true when EITHER side is blank, which switches the
+  // event guard off and leaves the join resting on player id alone. Pinned
+  // here so the risk is visible in tests, not only in spec §2 prose. If this
+  // ever becomes a real problem, it is the behaviour to change.
+  it('admits a blank feed event, dropping the event guard', () => {
+    const hit = matchLiveCourt(bwfEntry(), bwfMap({ E: '' }))
+    expect(hit).not.toBeNull()
+    expect(hit!.event).toBe('')
+  })
+
+  it('admits a blank schedule draw, dropping the event guard', () => {
+    const hit = matchLiveCourt(bwfEntry({ draw: '' }), bwfMap())
+    expect(hit).not.toBeNull()
+    expect(hit!.matchId).toBe(216)
+  })
+})
+
+describe('matchLiveCourt id-space collision', () => {
+  // P*ID values sit in the 3000s and BWF member ids share that range, so
+  // reading BOTH spaces would let a BWF player's member id match an unrelated
+  // court's P1ID. This is the regression test for that mistake: it should fail
+  // if anyone ever unions the two spaces in teamIds().
+  const realCourt = {
+    CID: 1, N: '0G.AI 1', MID: 216, E: 'BS U13', R: 'R32', W: 0, D: 15,
+    T1: { P: 0, P1ID: 3823, P1MEMID: '3999', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    T2: { P: 0, P1ID: 3565, P1MEMID: '33317', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    SCS: [], LSC: null,
+  }
+  // Same event, also unfinished. Its TournamentSoftware P1ID (3999) is
+  // numerically equal to the BWF member id of the player we are looking for.
+  const decoyCourt = {
+    CID: 2, N: '0G.AI 9', MID: 777, E: 'BS U13', R: 'R32', W: 0, D: 5,
+    T1: { P: 0, P1ID: 3999, P1MEMID: '58001', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    T2: { P: 0, P1ID: 4100, P1MEMID: '58002', P2ID: 0, P2MEMID: '', P3ID: 0, P3MEMID: null },
+    SCS: [], LSC: null,
+  }
+
+  it('joins on the member-id space only, never the P*ID space', () => {
+    // The decoy is listed FIRST on purpose. matchLiveCourt's court fast-path
+    // misses here ("Court C1" -> "c1" matches neither court key), so it falls
+    // back to scanning in insertion order. If teamIds ever unioned the two id
+    // spaces, the decoy's P1ID 3999 would match and be returned before the
+    // real court is ever reached — which is what makes this test discriminating
+    // rather than incidentally green.
+    const courts = normalizePayload({ S: 1, CS: [decoyCourt, realCourt] }, 'memid')
+    const map = new Map(courts.map((c) => [c.courtKey, c]))
+    expect(Array.from(map.values())[0].matchId).toBe(777)
+
+    // The BWF schedule stores member ids, so this player is '3999'.
+    const e = entry({
+      draw: 'BS U13',
+      court: 'Court C1',
+      team1: [{ name: 'SU, You Ren', playerId: '3999' }],
+      team2: [{ name: 'HOTA Pratit', playerId: '33317' }],
+    })
+
+    const hit = matchLiveCourt(e, map)
+    expect(hit).not.toBeNull()
+    expect(hit!.matchId).toBe(216)
+    expect(hit!.matchId).not.toBe(777)
   })
 })
 
@@ -471,5 +723,82 @@ describe('LiveScoreClient — reconnect + disable', () => {
     await Promise.resolve(); await Promise.resolve()
     expect(MockSocket.last).not.toBe(firstSocket)
     void c
+  })
+})
+
+// The event guard fails in two opposite ways and both are silent, so the BWF
+// path passes an observer. BAT passes nothing, and must therefore execute none
+// of it. Spec §2 / plan Task 8.
+describe('matchLiveCourt join diagnostics', () => {
+  const court = (over: Partial<CourtLive> = {}): CourtLive => live({
+    matchId: 216, event: 'BS U13', courtName: '0G.AI 1', courtKey: '0gai1',
+    playerIds: ['41864', '33317'], ...over,
+  })
+  const sched = (over: Partial<MatchEntry> = {}): MatchEntry => entry({
+    draw: 'BS U13', court: 'Court C1',
+    team1: [{ name: 'A', playerId: '41864' }],
+    team2: [{ name: 'B', playerId: '33317' }],
+    ...over,
+  })
+  const spy = (): LiveJoinDiag & { rejected: unknown[]; blank: unknown[] } => {
+    const rejected: unknown[] = []
+    const blank: unknown[] = []
+    return {
+      rejected, blank,
+      onEventRejected: (i) => rejected.push(i),
+      onBlankEvent: (i) => blank.push(i),
+    }
+  }
+
+  it('reports a court refused because the event differs', () => {
+    const d = spy()
+    const map = new Map([['0gai1', court({ event: 'GS U15' })]])
+    expect(matchLiveCourt(sched(), map, d)).toBeNull()
+    expect(d.rejected).toHaveLength(1)
+    expect(d.rejected[0]).toMatchObject({ matchId: 216, draw: 'BS U13', event: 'GS U15' })
+    expect(d.blank).toHaveLength(0)
+  })
+
+  it('reports a join that happened with the event guard off', () => {
+    const d = spy()
+    const map = new Map([['0gai1', court({ event: '' })]])
+    expect(matchLiveCourt(sched(), map, d)).not.toBeNull()
+    expect(d.blank).toHaveLength(1)
+    expect(d.rejected).toHaveLength(0)
+  })
+
+  it('reports a blank schedule draw too', () => {
+    const d = spy()
+    expect(matchLiveCourt(sched({ draw: '' }), new Map([['0gai1', court()]]), d)).not.toBeNull()
+    expect(d.blank).toHaveLength(1)
+  })
+
+  it('stays quiet on a clean join', () => {
+    const d = spy()
+    expect(matchLiveCourt(sched(), new Map([['0gai1', court()]]), d)).not.toBeNull()
+    expect(d.rejected).toHaveLength(0)
+    expect(d.blank).toHaveLength(0)
+  })
+
+  it('stays quiet when no player id overlaps, whatever the events say', () => {
+    const d = spy()
+    const map = new Map([['0gai1', court({ event: 'GS U15', playerIds: ['99999'] })]])
+    expect(matchLiveCourt(sched(), map, d)).toBeNull()
+    expect(d.rejected).toHaveLength(0)
+    expect(d.blank).toHaveLength(0)
+  })
+
+  // The BAT guarantee: no observer, so none of the reporting runs.
+  it('does nothing at all when no observer is passed', () => {
+    const map = new Map([['0gai1', court({ event: 'GS U15' })]])
+    expect(() => matchLiveCourt(sched(), map)).not.toThrow()
+    expect(matchLiveCourt(sched(), map)).toBeNull()
+  })
+
+  it('leaves the join outcome identical with and without an observer', () => {
+    const map = new Map([['0gai1', court()]])
+    const withOut = matchLiveCourt(sched(), map)
+    const withDiag = matchLiveCourt(sched(), map, spy())
+    expect(withDiag).toBe(withOut)
   })
 })

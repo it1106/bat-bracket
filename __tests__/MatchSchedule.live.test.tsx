@@ -30,7 +30,11 @@ const live = (over: Partial<CourtLive> = {}): CourtLive => ({
   ...over,
 })
 
-function renderWith(m: MatchEntry, liveByCourt?: Map<string, CourtLive>) {
+function renderWith(
+  m: MatchEntry,
+  liveByCourt?: Map<string, CourtLive>,
+  heldFinals?: Map<number, CourtLive>,
+) {
   return render(
     <LanguageProvider>
       <MatchSchedule
@@ -38,6 +42,7 @@ function renderWith(m: MatchEntry, liveByCourt?: Map<string, CourtLive>) {
         days={[]} selectedDay="" onDayChange={() => {}}
         loading={false} playerQuery=""
         liveByCourt={liveByCourt}
+        heldFinals={heldFinals}
       />
     </LanguageProvider>,
   )
@@ -304,5 +309,94 @@ describe('MatchSchedule — playing order', () => {
       (el) => el.textContent,
     )
     expect(texts).toEqual(['Up next', '3 away'])
+  })
+
+  // A BWF court is recycled to the next match ~30-50 s after the result, so the
+  // finished scoreline is held client-side until the schedule refetch lands.
+  // It is a result, not a match in play. Spec §3.
+  describe('a held final', () => {
+    const heldCourt = (): CourtLive => live({
+      matchId: 42,
+      winner: 1,
+      setScores: [{ t1: 21, t2: 15, winner: 1 }, { t1: 21, t2: 18, winner: 1 }],
+      current: null,
+      heldFinal: true,
+    })
+    /** The court has already moved on to a different match. */
+    const recycled = (): Map<string, CourtLive> => new Map([
+      ['3', live({ matchId: 214, playerIds: ['900'], setScores: [], current: null })],
+    ])
+
+    it('shows the final scoreline once its court has been recycled', () => {
+      renderWith(entry(), recycled(), new Map([[42, heldCourt()]]))
+      // The held final has a second set (21-18) that the stale scrape does not,
+      // so 18 appearing proves the held scoreline is what rendered.
+      expect(screen.getAllByText('18').length).toBeGreaterThan(0)
+    })
+
+    it('without the held final, that scoreline is not on screen at all', () => {
+      renderWith(entry(), recycled(), new Map())
+      expect(screen.queryByText('18')).toBeNull()
+    })
+
+    it('does not get the LIVE badge', () => {
+      renderWith(entry(), recycled(), new Map([[42, heldCourt()]]))
+      expect(screen.queryByText('LIVE')).toBeNull()
+    })
+
+    // The schedule scrape still says nowPlaying until the refetch lands, so
+    // without suppressing this the finished match would keep pulsing.
+    it('does not get the nowPlaying pulse either', () => {
+      const { container } = renderWith(entry({ nowPlaying: true }), recycled(), new Map([[42, heldCourt()]]))
+      expect(container.querySelector('.ms-now-playing')).toBeNull()
+    })
+
+    it('is ignored once the schedule confirms a winner', () => {
+      renderWith(entry({ winner: 1 }), recycled(), new Map([[42, heldCourt()]]))
+      expect(screen.queryByText('LIVE')).toBeNull()
+    })
+
+    // computePlayingOrder treats any matchLiveCourt hit as on-court, so a held
+    // final reaching it would rank a finished match as still playing and
+    // reshuffle the queue. MatchSchedule therefore hands playing order
+    // liveByCourt alone, never the merged view. Spec §3 / plan Review Focus 2.
+    it('does not disturb playing order', () => {
+      const multi = (matches: MatchEntry[]): MatchScheduleGroup[] =>
+        [{ type: 'time', time: '10:00', matches }]
+      const matches = () => [
+        entry({ nowPlaying: true, scores: [] }),
+        entry({ nowPlaying: false, scores: [] }),
+        entry({ nowPlaying: false, scores: [] }),
+      ]
+      const pillsFor = (heldFinals: Map<number, CourtLive>) => {
+        const { container, unmount } = render(
+          <LanguageProvider>
+            <MatchSchedule
+              groups={multi(matches())}
+              days={[]} selectedDay="" onDayChange={() => {}}
+              loading={false} playerQuery=""
+              liveByCourt={new Map()}
+              heldFinals={heldFinals}
+            />
+          </LanguageProvider>,
+        )
+        const texts = Array.from(container.querySelectorAll('.ms-order-pill'))
+          .map((el) => el.textContent)
+        unmount()
+        return texts
+      }
+
+      // The held final's players and event overlap these fixtures, so it would
+      // join them if it ever reached the playing-order map.
+      const withHeld = pillsFor(new Map([[42, heldCourt()]]))
+      const withoutHeld = pillsFor(new Map())
+      expect(withHeld).toEqual(withoutHeld)
+      expect(withoutHeld.length).toBeGreaterThan(0)
+    })
+
+    it('leaves a genuinely live court showing LIVE', () => {
+      renderWith(entry(), new Map([['3', live()]]), new Map())
+      expect(screen.getAllByText('LIVE').length).toBeGreaterThan(0)
+    })
   })
 })

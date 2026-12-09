@@ -56,7 +56,7 @@ import { useLanguage } from '@/lib/LanguageContext'
 import { longRoundL } from '@/lib/i18n'
 import { useTheme } from '@/lib/ThemeContext'
 import { useLiveScore } from '@/lib/useLiveScore'
-import { matchLiveCourt } from '@/lib/live-score'
+import { matchLiveCourt, mergeLiveView, type LiveJoinDiag } from '@/lib/live-score'
 import {
   andPrefix,
   candidatesFromBracketHtml,
@@ -283,7 +283,30 @@ export default function Home() {
   const liveRefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const liveGate = matchGroups.some((g) => g.matches.some((m) => m.nowPlaying))
-  const liveByCourt = useLiveScore(selectedTournament || null, liveGate)
+
+  // Selected tournament's entry. Also used for the "official page" link next to
+  // the selector; officialUrl is absent for BWF events not yet resolved in the
+  // sidecar, so that link only renders when a URL is actually known. Declared
+  // here rather than beside the link because useLiveScore below needs the
+  // provider.
+  const selectedTournamentInfo = tournaments.find((tn) => tn.id === selectedTournament)
+  // BWF stores its own member ids on the schedule, so the live feed has to be
+  // read out of P*MEMID rather than P*ID; and a BWF court is recycled to the
+  // next match ~30-50 s after a result, so the finished scoreline is held until
+  // the schedule catches up. Both are off for BAT, whose behaviour is unchanged.
+  // See docs/superpowers/specs/2026-12-09-bwf-live-scores-design.md.
+  const isBwf = selectedTournamentInfo?.provider === 'bwf'
+  const liveView = useLiveScore(selectedTournament || null, liveGate, {
+    idField: isBwf ? 'memid' : 'id',
+    holdFinals: isBwf,
+  })
+  // Courts actually in play. Anything that treats a court appearing or
+  // disappearing as an event must use this, never the merged view: a held
+  // final entering or expiring would otherwise look like a completion and fire
+  // a spurious fresh=1 refetch (and rank a finished match as on-court).
+  const liveCourts = liveView.courts
+  // Scorelines to render: live courts plus held finals.
+  const liveByCourt = useMemo(() => mergeLiveView(liveView), [liveView])
 
   const liveGroups: MatchScheduleGroup[] = matchGroups
     .map((g) => {
@@ -396,7 +419,7 @@ export default function Home() {
     const prev = prevLiveMatchIdsRef.current
     const next = new Map<string, number>()
     let completion = false
-    liveByCourt.forEach((court, key) => {
+    liveCourts.forEach((court, key) => {
       next.set(key, court.matchId)
       const prevId = prev.get(key)
       if (prevId !== undefined && prevId !== court.matchId) completion = true
@@ -430,7 +453,42 @@ export default function Home() {
         liveRefetchTimerRef.current = null
       }
     }
-  }, [liveByCourt, selectedTournament, selectedDay])
+  }, [liveCourts, selectedTournament, selectedDay])
+
+  // Why a BWF court was or was not joined. Both failure modes of the event
+  // guard are otherwise silent: a draw code that differs refuses the court and
+  // the match shows nothing, and a draw code that is blank on either side turns
+  // the guard off and leaves the join resting on player id alone — the one way
+  // this could surface a wrong score. See the spec's §2.
+  //
+  // BWF only: the diag argument is simply not passed for BAT, so none of the
+  // reporting inside matchLiveCourt executes on BAT's path. Runs once per feed
+  // update rather than per render, and each distinct line is logged once.
+  const liveDiagSeenRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isBwf || liveByCourt.size === 0) return
+    const seen = liveDiagSeenRef.current
+    const once = (key: string, line: string, info: unknown) => {
+      if (seen.has(key)) return
+      seen.add(key)
+      console.debug(line, info)
+    }
+    const diag: LiveJoinDiag = {
+      onEventRejected: (info) => once(
+        `rej:${info.matchId}:${info.draw}:${info.event}`,
+        '[live-score] court refused: player ids overlap but event differs',
+        info,
+      ),
+      onBlankEvent: (info) => once(
+        `blank:${info.matchId}:${info.draw}:${info.event}`,
+        '[live-score] event guard off (blank draw or event): joined on player ids alone',
+        info,
+      ),
+    }
+    for (const g of matchGroups) {
+      for (const m of g.matches) matchLiveCourt(m, liveByCourt, diag)
+    }
+  }, [isBwf, liveByCourt, matchGroups])
 
   // Periodic background refresh of the viewed day's schedule. The SignalR
   // completion refetch above only fires while a match is on court; when nothing
@@ -1407,11 +1465,6 @@ export default function Home() {
     allDrawsUnentered ||
     isDrawWithoutEntries({ bracketHtml, entrantCount: bracketEntrants })
 
-  // Selected tournament's entry, for the "official page" link next to the
-  // selector. officialUrl is absent for BWF events not yet resolved in the
-  // sidecar, so the link only renders when a URL is actually known.
-  const selectedTournamentInfo = tournaments.find((tn) => tn.id === selectedTournament)
-
   const switchPrimaryView = (next: 'overview' | 'bracket' | 'matches') => {
     if (next !== viewMode && typeof window !== 'undefined' && window.location.pathname === '/') {
       const nextSearch = buildUrlSearch({
@@ -2013,7 +2066,8 @@ export default function Home() {
           }}
           eventToPlayoffDrawNum={eventToPlayoffDrawNum}
           playerClubMap={playerClubMap}
-          liveByCourt={liveByCourt}
+          liveByCourt={liveCourts}
+          heldFinals={liveView.finals}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
           playerSchedule={nextPlayerSchedule}
@@ -2048,7 +2102,8 @@ export default function Home() {
             excludeCompleted={false}
             highlightMatches={false}
             playerClubMap={playerClubMap}
-            liveByCourt={liveByCourt}
+            liveByCourt={liveCourts}
+            heldFinals={liveView.finals}
             tournamentId={selectedTournament}
             tournamentName={tournamentName}
           />
@@ -2075,7 +2130,8 @@ export default function Home() {
           }}
           showJumpToNext={false}
           playerClubMap={playerClubMap}
-          liveByCourt={liveByCourt}
+          liveByCourt={liveCourts}
+          heldFinals={liveView.finals}
           tournamentId={selectedTournament}
           tournamentName={tournamentName}
         />

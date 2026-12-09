@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { renderHook, act } from '@testing-library/react'
-import { useLiveScore } from '@/lib/useLiveScore'
+import { useLiveScore, HELD_FINAL_TTL_MS } from '@/lib/useLiveScore'
 import type { CourtLive } from '@/lib/live-score'
 import { track } from '@/lib/analytics'
 
@@ -65,7 +65,7 @@ describe('useLiveScore', () => {
   it('connects when both id and gate are truthy', () => {
     renderHook(({ id, gate }) => useLiveScore(id, gate),
       { initialProps: { id: 'T1' as string | null, gate: true } })
-    expect(mocked.__client.connect).toHaveBeenCalledWith('T1')
+    expect(mocked.__client.connect).toHaveBeenCalledWith('T1', 'id')
   })
 
   it('disconnects when gate flips closed', () => {
@@ -86,7 +86,7 @@ describe('useLiveScore', () => {
       team1Points: 0, team2Points: 0, durationSec: 0,
     }
     act(() => { mocked.__client.emit('scoreboard', [sample]) })
-    expect(result.current.get('court1')).toEqual(sample)
+    expect(result.current.courts.get('court1')).toEqual(sample)
   })
 
   it('replaces the map wholesale on each scoreboard push', () => {
@@ -96,8 +96,8 @@ describe('useLiveScore', () => {
     const b: CourtLive = { ...a, courtKey: 'court2', courtName: 'Court 2', matchId: 2 }
     act(() => { mocked.__client.emit('scoreboard', [a]) })
     act(() => { mocked.__client.emit('scoreboard', [b]) })
-    expect(result.current.has('court1')).toBe(false)
-    expect(result.current.has('court2')).toBe(true)
+    expect(result.current.courts.has('court1')).toBe(false)
+    expect(result.current.courts.has('court2')).toBe(true)
   })
 
   it('disconnects after 60s of hidden visibility and reconnects on visible', () => {
@@ -156,6 +156,122 @@ describe('useLiveScore', () => {
     jest.useRealTimers()
   })
 
+  // A BWF court is recycled to the next match ~30-50 s after the result lands,
+  // so without holding it the final score vanishes while the schedule is still
+  // up to 5 min stale. Spec §3.
+  describe('held finals', () => {
+    const court = (over: Partial<CourtLive> = {}): CourtLive => ({
+      courtKey: '0gai4', courtName: '0G.AI 4', matchId: 1124, event: 'GD U15',
+      playerIds: ['41563', '37023', '10292', '36381'],
+      setScores: [{ t1: 4, t2: 21, winner: 2 }, { t1: 5, t2: 10, winner: 0 }],
+      current: null, serving: 0, winner: 0,
+      team1Points: 0, team2Points: 0, durationSec: 8,
+      ...over,
+    })
+    const finished = () => court({
+      winner: 2,
+      setScores: [{ t1: 4, t2: 21, winner: 2 }, { t1: 6, t2: 21, winner: 2 }],
+    })
+    /** The court after reassignment: new match, scores wiped. */
+    const recycled = () => court({ matchId: 214, winner: 0, setScores: [] })
+
+    const mountHold = (holdFinals: boolean) => renderHook(
+      ({ id, gate }) => useLiveScore(id, gate, { idField: 'memid', holdFinals }),
+      { initialProps: { id: 'T1' as string | null, gate: true } },
+    )
+
+    it('is off by default, so BAT never holds anything', () => {
+      const { result } = renderHook(({ id, gate }) => useLiveScore(id, gate),
+        { initialProps: { id: 'T1' as string | null, gate: true } })
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      expect(result.current.finals.size).toBe(0)
+    })
+
+    it('holds nothing while the match is still in play', () => {
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [court()]) })
+      expect(result.current.finals.size).toBe(0)
+    })
+
+    it('keeps the final scoreline after the court is recycled', () => {
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      act(() => { mocked.__client.emit('scoreboard', [recycled()]) })
+
+      // The live map has moved on to the next match...
+      expect(result.current.courts.get('0gai4')!.matchId).toBe(214)
+      // ...but the finished one is still available, flagged as held.
+      const held = result.current.finals.get(1124)
+      expect(held).toBeDefined()
+      expect(held!.winner).toBe(2)
+      expect(held!.heldFinal).toBe(true)
+      expect(held!.setScores).toEqual([
+        { t1: 4, t2: 21, winner: 2 },
+        { t1: 6, t2: 21, winner: 2 },
+      ])
+    })
+
+    it('never marks a live court as held', () => {
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [court()]) })
+      expect(result.current.courts.get('0gai4')!.heldFinal).toBeUndefined()
+    })
+
+    it('expires a held final after the TTL', () => {
+      jest.useFakeTimers()
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      act(() => { mocked.__client.emit('scoreboard', [recycled()]) })
+      expect(result.current.finals.has(1124)).toBe(true)
+
+      jest.advanceTimersByTime(HELD_FINAL_TTL_MS + 1000)
+      // Eviction happens on the next push, which is also when a real client
+      // would next hear from the feed.
+      act(() => { mocked.__client.emit('scoreboard', [recycled()]) })
+      expect(result.current.finals.has(1124)).toBe(false)
+      jest.useRealTimers()
+    })
+
+    it('does not restart the TTL clock on repeated pushes of the same final', () => {
+      jest.useFakeTimers()
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      // The feed repeats the finished court for ~30-50 s before reassigning.
+      jest.advanceTimersByTime(4 * 60_000)
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      jest.advanceTimersByTime(3 * 60_000)
+      act(() => { mocked.__client.emit('scoreboard', [recycled()]) })
+      // 7 min since first completion: expired, even though a push arrived at 4 min.
+      expect(result.current.finals.has(1124)).toBe(false)
+      jest.useRealTimers()
+    })
+
+    it('drops a held final if the same match turns up live again', () => {
+      const { result } = mountHold(true)
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      expect(result.current.finals.has(1124)).toBe(true)
+      act(() => { mocked.__client.emit('scoreboard', [court()]) }) // matchId 1124, winner 0
+      expect(result.current.finals.has(1124)).toBe(false)
+    })
+
+    it('clears held finals when the gate closes', () => {
+      const { result, rerender } = renderHook(
+        ({ id, gate }) => useLiveScore(id, gate, { idField: 'memid', holdFinals: true }),
+        { initialProps: { id: 'T1' as string | null, gate: true } },
+      )
+      act(() => { mocked.__client.emit('scoreboard', [finished()]) })
+      expect(result.current.finals.size).toBe(1)
+      rerender({ id: 'T1', gate: false })
+      expect(result.current.finals.size).toBe(0)
+      expect(result.current.courts.size).toBe(0)
+    })
+
+    it('passes the memid id space through to the client', () => {
+      mountHold(true)
+      expect(mocked.__client.connect).toHaveBeenCalledWith('T1', 'memid')
+    })
+  })
+
   describe('a tournament with no live scoring', () => {
     const mount = (id: string) => renderHook(({ id, gate }) => useLiveScore(id, gate),
       { initialProps: { id: id as string | null, gate: true } })
@@ -196,7 +312,7 @@ describe('useLiveScore', () => {
       comesUpEmpty()
       mocked.__client.connect.mockClear()
       mount('T2')
-      expect(mocked.__client.connect).toHaveBeenCalledWith('T2')
+      expect(mocked.__client.connect).toHaveBeenCalledWith('T2', 'id')
     })
 
     it('is tried again after half an hour, in case scoring has been switched on', () => {

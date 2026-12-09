@@ -18,9 +18,12 @@ import { ThemeProvider } from '@/lib/ThemeContext'
 
 // What the (mocked) live-score feed reports: court → the match on it.
 /* eslint-disable no-var */
-var mockLive: { current: Map<string, { matchId: number; playerIds: string[]; event: string }> }
+type MockCourt = { matchId: number; playerIds: string[]; event: string }
+// Mirrors useLiveScore's real return shape: live courts and held finals are
+// separate, so the completion-refetch effect only ever sees live courts.
+var mockLive: { current: { courts: Map<string, MockCourt>; finals: Map<number, MockCourt> } }
 /* eslint-enable no-var */
-mockLive = { current: new Map() }
+mockLive = { current: { courts: new Map(), finals: new Map() } }
 
 const A = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'
 const B = 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'
@@ -96,7 +99,7 @@ function hold(match: (url: string) => boolean) {
 beforeEach(() => {
   localStorage.clear()
   window.history.replaceState(null, '', '/')
-  mockLive.current = new Map()
+  mockLive.current = { courts: new Map(), finals: new Map() }
   routes = []
   held = []
   serve(() => true, {})
@@ -263,9 +266,9 @@ describe('switching day before an earlier answer has arrived', () => {
 
     // A match is on court 1, then it ends: the page waits five seconds and
     // asks for the day again, fresh.
-    mockLive.current = new Map([['c1', { matchId: 7, playerIds: [], event: '' }]])
+    mockLive.current = { courts: new Map([['c1', { matchId: 7, playerIds: [], event: '' }]]), finals: new Map() }
     await click(screen.getAllByRole('checkbox')[0])
-    mockLive.current = new Map()
+    mockLive.current = { courts: new Map(), finals: new Map() }
     await click(screen.getAllByRole('checkbox')[0])
     await act(async () => { jest.advanceTimersByTime(5_000) })
     expect(slowFresh.asked()).toBe(1)

@@ -45,12 +45,17 @@ async function getDrawsJson(tmtId: number, tmtType = 0, tmtTab = 'draw'): Promis
   return json
 }
 
-// 5-minute memo for the per-draw payload. BWF results are entered manually
-// by operators (no live scoring), so the bracket only ticks forward when a
-// human submits a result — typically clustered every 10-15 min during active
-// play. A 5-min floor is well inside that cadence and collapses the per-poll
-// fan-out from getBracket + getDrawMatches. Keyed by every param that
-// affects the response.
+// 5-minute memo for the per-draw payload. Results still reach this endpoint
+// only when an operator submits one — typically clustered every 10-15 min
+// during active play — so a 5-min floor stays well inside that cadence and
+// collapses the per-poll fan-out from getBracket + getDrawMatches. Keyed by
+// every param that affects the response.
+//
+// This comment used to say BWF has "no live scoring". That was wrong: BWF
+// events do feed livescore.tournamentsoftware.com, and the app reads it (see
+// DAY_MATCHES_MEMO_TTL_MS below for why the TTL stays at 5 min regardless).
+// Live scores arrive over that socket, not through this endpoint, so nothing
+// here needs to be quicker.
 const DRAW_DATA_MEMO_TTL_MS = 5 * 60 * 1000
 const drawDataMemo = new Map<string, { json: unknown; ts: number }>()
 
@@ -69,11 +74,26 @@ async function getDrawDataJson(
   return json
 }
 
-// 5-minute memo for the per-date schedule payload. With no live scoring on
-// BWF, the schedule is human-paced — match resolutions and court reassignments
-// arrive in operator-entered batches, not continuously. 5 min is well inside
-// the empirical update interval and collapses the per-poll fan-out across
-// every visible tournament day onto a single upstream hit.
+// 5-minute memo for the per-date schedule payload. Collapses the per-poll
+// fan-out across every visible tournament day onto a single upstream hit.
+//
+// DO NOT LOWER THIS. An earlier version of this comment claimed BWF has "no
+// live scoring", which was wrong — BWF events do feed
+// livescore.tournamentsoftware.com and the app renders it. The TTL stays at
+// 5 min anyway, for a different and stronger reason than schedule cadence:
+// every call behind it runs inside a primed Playwright/Chromium page to get
+// past Cloudflare (lib/providers/bwf/cf-context.ts, 15-min browser recycle,
+// ~15 MB/min RSS drift under tournament load). That path is both the
+// rate-limit surface on bwfbadminton.com and the memory hazard behind the OOM
+// history in ecosystem.config.js, so each call here is expensive in a way an
+// ordinary fetch is not. Lowering this TTL is the one change in reach that
+// would raise BWF traffic.
+//
+// What it costs: a finished match's result can lag up to 5 min here, because
+// the completion refetch fired from app/page.tsx can land on a memo hit. That
+// is covered on the client instead — the completed scoreline is held until the
+// schedule catches up. See
+// docs/superpowers/specs/2026-12-09-bwf-live-scores-design.md §3.
 const DAY_MATCHES_MEMO_TTL_MS = 5 * 60 * 1000
 const dayMatchesMemo = new Map<string, { json: unknown; ts: number }>()
 

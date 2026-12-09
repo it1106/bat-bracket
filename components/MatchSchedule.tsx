@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useRef, useState, useEffect } from 'react'
 import type { MatchScheduleGroup, MatchDay, MatchEntry, MatchPlayer } from '@/lib/types'
-import { matchLiveCourt, type CourtLive } from '@/lib/live-score'
+import { matchLiveCourt, mergeLiveView, type CourtLive } from '@/lib/live-score'
 import { useLanguage } from '@/lib/LanguageContext'
 import { useFirstUnplayed } from '@/lib/useFirstUnplayed'
 import { computePlayingOrder } from '@/lib/playingOrder'
@@ -50,7 +50,15 @@ interface Props {
   playerClubMap?: Record<string, string>
   onPlayerClick?: (playerId: string) => void
   onH2HClick?: (h2hUrl: string, m: MatchEntry) => void
+  /** Courts in play now. Drives playing order, so it must exclude held finals. */
   liveByCourt?: Map<string, CourtLive>
+  /**
+   * Completed scorelines held after their court was recycled, keyed by matchId
+   * (BWF only — see the spec's §3). Merged in for rendering a result, but
+   * deliberately kept out of playing order: a held final is finished, not on
+   * court.
+   */
+  heldFinals?: Map<number, CourtLive>
   tournamentId?: string
   tournamentName?: string
   /** Who the current search stands for, for the schedule picture: a custom
@@ -218,7 +226,7 @@ function playerMatchesQuery(
   return nameOrClub || queryMatchesCountry(queries, p.country)
 }
 
-export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, linkedMatchKey, onOpenMatchDetail, onClubFilter }: Props) {
+export default function MatchSchedule({ groups, days, selectedDay, onDayChange, loading, playerQuery, excludeCompleted = false, onExcludeCompletedChange, highlightResults = true, onHighlightResultsChange, highlightMatches = true, showJumpToNext = true, onEventClick, eventToPlayoffDrawNum, playerClubMap, onPlayerClick, onH2HClick, liveByCourt, heldFinals, tournamentId, tournamentName, teamLabel, playerSchedule, scheduleUnpublished, showCourtsideBar, playerScheduleStatus, onChooseTournament, onShowFinished, initialUi, linkedMatchKey, onOpenMatchDetail, onClubFilter }: Props) {
   const { t, longRound, lang } = useLanguage()
 
   // Court-based "Followed by" schedules can be re-sorted by match number: the
@@ -450,6 +458,13 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     () => computePlayingOrder({ groups: venueGroups, liveByCourt: liveByCourt ?? null }),
     [venueGroups, liveByCourt],
   )
+  // Scorelines to render: live courts plus any held finals. Kept separate from
+  // the map handed to computePlayingOrder above, which must see live courts
+  // only.
+  const liveForRender = useMemo(
+    () => (liveByCourt ? mergeLiveView({ courts: liveByCourt, finals: heldFinals ?? new Map() }) : null),
+    [liveByCourt, heldFinals],
+  )
   const seenMatchIds = useRef<Set<string>>(new Set())
   const nextOppMap = useMemo(() => buildNextOppMap(displayGroups), [displayGroups])
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
@@ -603,8 +618,12 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     const isTarget = matchKey === targetKey
     const position = playingOrder.get(matchKey) ?? null
     const finalMedal = isFinalRound(m.round)
-    const live = liveByCourt ? matchLiveCourt(m, liveByCourt) : null
-    const isLive = live !== null
+    const live = liveForRender ? matchLiveCourt(m, liveForRender) : null
+    // A held final is a result, not a match in play: it must not get the LIVE
+    // badge, and it must not get the nowPlaying pulse either — the schedule
+    // scrape still says nowPlaying until the refetch lands.
+    const isHeldFinal = live?.heldFinal === true
+    const isLive = live !== null && !isHeldFinal
     const medal = (team: 1 | 2) => {
       if (m.winner !== team || !finalMedal) return null
       return <span className="ms-medal" aria-hidden="true">🥇</span>
@@ -729,7 +748,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
               }
               return <span className="ms-seq">{label}</span>
             })()}
-        {m.nowPlaying && !isLive && (
+        {m.nowPlaying && !isLive && !isHeldFinal && (
           <span className="ms-now-playing-wrap">
             <span className="ms-now-playing" title={t('nowPlaying')} />
             {onCourtAt
