@@ -388,3 +388,13 @@ test('route module exports only fields Next.js accepts', async () => {
     'revalidate', 'dynamic', 'dynamicParams', 'fetchCache', 'preferredRegion', 'runtime', 'maxDuration']
   expect(Object.keys(route).filter(k => !allowed.includes(k) && k !== 'default' && k !== '__esModule')).toEqual([])
 })
+
+test('the log line carries the failure reason', async () => {
+  enableFreeForm()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  answerMock.mockResolvedValue({ ...freeFormResult(), outcome: 'fallback', error: 'BadRequestError 400' })
+  await send([dm('!bat anything')])
+  await __settleLineWorkForTesting()
+  const line = info.mock.calls.find(([tag]) => tag === '[line-freeform]')
+  expect(JSON.parse(line?.[1] as string).error).toBe('BadRequestError 400')
+})

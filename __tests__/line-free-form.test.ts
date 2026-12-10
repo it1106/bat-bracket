@@ -144,3 +144,17 @@ test('at most four tool calls run per round', async () => {
   expect(toolMsgs.map(m => m.tool_call_id)).toEqual(['t1', 't2', 't3', 't4', 't5', 't6'])
   expect(toolMsgs.slice(4).map(m => m.content)).toEqual(['Error: too many tool calls in one step', 'Error: too many tool calls in one step'])
 })
+
+test('a failed model call records its kind and status, not its message', async () => {
+  const err = Object.assign(new Error('provider said: secret prompt text'), { name: 'BadRequestError', status: 400, code: 'invalid_request' })
+  const create: ChatCreate = async () => { throw err }
+  const result = await run(create)
+  expect(result.error).toBe('BadRequestError 400 invalid_request')
+})
+
+test('an empty answer records the finish reason', async () => {
+  const empty = completion({ content: '' })
+  empty.choices[0].finish_reason = 'length'
+  const { create } = scripted(empty)
+  expect((await run(create)).error).toBe('empty answer (finish_reason=length)')
+})

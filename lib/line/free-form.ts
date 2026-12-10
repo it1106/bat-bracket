@@ -18,6 +18,8 @@ export type FreeFormResult = {
   tools: string[]
   promptTokens: number
   completionTokens: number
+  /** Why the answer fell back: error kind, HTTP status and code only, never a message. */
+  error?: string
 }
 
 export function buildSystemPrompt(now: Date): string {
@@ -37,6 +39,11 @@ function aborted(signal: AbortSignal): Promise<never> {
     if (signal.aborted) reject(signal.reason)
     else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
+}
+
+function describeError(err: unknown): string {
+  const e = err as { name?: unknown; status?: unknown; code?: unknown }
+  return [e?.name, e?.status, e?.code].filter(v => typeof v === 'string' || typeof v === 'number').join(' ') || 'unknown error'
 }
 
 function finish(content: string): string {
@@ -72,6 +79,7 @@ export async function answerFreeForm(question: string, deps: {
       if (!calls.length) {
         const content = message?.content?.trim()
         if (content) { result.text = finish(content); result.outcome = 'answered' }
+        else result.error = `empty answer (finish_reason=${completion.choices[0]?.finish_reason ?? 'none'})`
         return result
       }
       messages.push({ role: 'assistant', content: message?.content ?? null, tool_calls: calls })
@@ -88,8 +96,9 @@ export async function answerFreeForm(question: string, deps: {
       }
     }
     return result
-  } catch {
+  } catch (err) {
     if (signal.aborted) result.outcome = 'timeout'
+    else result.error = describeError(err)
     return result
   }
 }

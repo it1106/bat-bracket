@@ -145,7 +145,8 @@ async function answerInBackground(token: string, replyToken: string, question: s
       const result = await answerFreeForm(question, { create: createChatCreate(cfg), model: cfg.model, tools })
       text = result.text
       log = { model: cfg.model, rounds: result.rounds, tools: result.tools,
-        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome }
+        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome,
+        ...(result.error && { error: result.error }) }
     } finally {
       await tools.close()
     }
