@@ -77,8 +77,10 @@ function itemList(u: Update, lang: Lang, moreTpl: string): string {
   return shown.join(', ') + (rest > 0 ? ` ${moreTpl.replace('{n}', String(rest))}` : '')
 }
 
-const linkFor = (id: string, name: string) =>
-  `/?tournament=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`
+// Draws open on the Bracket tab (lib/urlState.ts `view=bracket`), where the
+// draw picker is; everything else opens the tournament's default view.
+const linkFor = (id: string, name: string, view?: 'bracket') =>
+  `/?tournament=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}${view ? `&view=${view}` : ''}`
 
 const getJson = (url: string): Promise<unknown> =>
   fetch(url, { cache: 'no-store' })
@@ -168,14 +170,14 @@ export default function AnnouncementPopup() {
   const brackets = shown.updates.filter((u) => u.kind === 'bracket')
   const schedules = shown.updates.filter((u) => u.kind === 'schedule')
   const moreTpl = t('newsMore')
-  const sections: Array<{ key: string; icon: string; title: string; rows: Array<{ key: string; id: string; name: string; detail?: string }> }> = [
+  const sections: Array<{ key: string; icon: string; title: string; rows: Array<{ key: string; id: string; name: string; detail?: string; view?: 'bracket' }> }> = [
     {
       key: 'tournament', icon: '🏸', title: PUB_TITLES.tournament[lang],
       rows: shown.tournaments.map((tn) => ({ key: tn.id, id: tn.id, name: tn.name })),
     },
     {
       key: 'bracket', icon: '📋', title: PUB_TITLES.bracket[lang],
-      rows: brackets.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u, lang, moreTpl) })),
+      rows: brackets.map((u) => ({ key: u.id, id: u.tournamentId, name: u.tournamentName, detail: itemList(u, lang, moreTpl), view: 'bracket' as const })),
     },
     {
       key: 'schedule', icon: '📅', title: PUB_TITLES.schedule[lang],
@@ -216,7 +218,7 @@ export default function AnnouncementPopup() {
                     )}
                   </div>
                   <a
-                    href={linkFor(r.id, r.name)}
+                    href={linkFor(r.id, r.name, r.view)}
                     onClick={() => open(r.id, ids)}
                     className="shrink-0 px-2.5 py-1 rounded-md border border-[var(--brand,#2563eb)] text-[var(--brand-fg,#2563eb)] font-semibold text-[length:calc(12px*var(--text-scale))] hover:opacity-80"
                   >

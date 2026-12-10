@@ -238,7 +238,7 @@ describe('AnnouncementPopup — new tournaments', () => {
     items: ['2026-11-20', '2026-11-21'],
   }
 
-  it('lists published draws and schedules in active language (EN), with a link to each tournament', async () => {
+  it('lists published draws and schedules in active language (EN), draws linking to the Bracket view', async () => {
     serveBoth(null, [], [DRAWS, SCHEDULE])
     render(<AnnouncementPopup />)
     expect(await screen.findByText('📋 Draws are out')).toBeInTheDocument()
@@ -248,7 +248,7 @@ describe('AnnouncementPopup — new tournaments', () => {
     expect(screen.getByRole('region', { name: 'Tournament News' })).toBeInTheDocument()
     const links = screen.getAllByRole('link', { name: 'Open' })
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/?tournament=AAAA&name=Alpha%20Open%202026',
+      '/?tournament=AAAA&name=Alpha%20Open%202026&view=bracket',
       '/?tournament=BBBB&name=Beta%20Cup%202026',
     ])
   })
