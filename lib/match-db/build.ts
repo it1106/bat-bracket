@@ -2,6 +2,8 @@ import Database from 'better-sqlite3'
 import type { PlayerIndexTournamentInput } from '@/lib/types'
 import { nameToSlug, stripSeed, normalizeRound, isResolvedMatch } from '../playerIndex'
 import { SCHEMA_SQL, MATCH_DB_SCHEMA_VERSION } from './schema'
+import { classifyAffiliation } from '../current-club/affiliation-kind'
+import type { ClubEntry } from '../current-club/cache'
 import { AGE_GROUPS, POINTS_ROUNDS, pointsFor } from '../points/bat-points'
 import type { BatEvent } from '../upcoming/bat-events'
 
@@ -19,6 +21,8 @@ export interface MatchDbInputs {
   bwfDobs?: Record<string, string>
   /** Upcoming BAT events with their level (null when unknown). */
   upcoming?: Array<BatEvent & { level: number | null }>
+  /** match-DB player key -> the club on their BAT profile (lib/current-club). */
+  profileClubs?: Record<string, ClubEntry>
   /** ISO date; events that ended before it are left out. Default: today in Asia/Bangkok. */
   today?: string
   sourceVersion: string
@@ -107,10 +111,10 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
       scheduled_time, court, duration_min, winner_side, walkover, retired, sets_played, points_per_set, score_text)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insSet = db.prepare('INSERT INTO match_sets (match_id, set_no, side1_points, side2_points, winner_side) VALUES (?, ?, ?, ?, ?)')
-    const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    const insPlayer = db.prepare(`INSERT INTO players (provider, player_key, display_name, club, country, linked_key, birth_year, dob)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country, player_id, club_kind)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const insPlayer = db.prepare(`INSERT INTO players (provider, player_key, display_name, club, country, linked_key, birth_year, dob, profile_club, profile_club_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)')
 
     const batToBwf = new Map(inputs.links.map(l => [l.batSlug, l.bwfSlug]))
@@ -149,7 +153,8 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
                   const club = p.playerId ? t.clubs[p.playerId] ?? null : null
                   // Collapse inner whitespace: upstream names sometimes carry double spaces.
                   const name = stripSeed(p.name).replace(/\s+/g, ' ')
-                  insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null)
+                  insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null, p.playerId ?? null,
+                    provider === 'bat' && club ? classifyAffiliation(club) : null)
                   let acc = accs.get(key)
                   if (!acc) { acc = { names: new Map(), clubs: new Map(), country: null, years: new Map(), dobs: new Map() }; accs.set(key, acc) }
                   bump(acc.names, name)
@@ -169,8 +174,10 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
         const links = provider === 'bat' ? batToBwf : bwfToBat
         for (const [key, acc] of Array.from(accs.entries())) {
           const year = top(acc.years)
+          const profile = inputs.profileClubs?.[key]
           insPlayer.run(provider, key, top(acc.names), top(acc.clubs), acc.country, links.get(key) ?? null,
-            year ? Number(year) : null, top(acc.dobs))
+            year ? Number(year) : null, top(acc.dobs),
+            ...(provider === 'bat' && profile ? [profile.club, profile.fetchedAt] : [null, null]))
           playerCount++
         }
       }

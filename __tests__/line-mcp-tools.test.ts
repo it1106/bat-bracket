@@ -29,7 +29,7 @@ afterAll(() => {
 test('lists the five BatMatch tools', async () => {
   bridge = await open()
   expect(bridge.tools.map(t => t.function.name).sort())
-    .toEqual(['describe_schema', 'find_player', 'get_ranking', 'live_schedule', 'query'])
+    .toEqual(['describe_schema', 'find_player', 'get_ranking', 'live_schedule', 'player_club', 'query'])
   for (const tool of bridge.tools) {
     expect(tool.type).toBe('function')
     expect((tool.function.parameters as { type: string }).type).toBe('object')

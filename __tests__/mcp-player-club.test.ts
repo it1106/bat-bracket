@@ -1,0 +1,82 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { writeMatchDb } from '@/lib/match-db/build'
+import { MatchDbReader } from '@/lib/match-db/query'
+import { nameToSlug } from '@/lib/playerIndex'
+import { playerClub } from '@/mcp/batmatch-db/current-club'
+import { match, tournament } from '../fixtures/matchDbFixtures'
+
+const NAME = 'ธนานนท์ พิสฐศาสน์'
+const KEY = nameToSlug(NAME)
+const now = new Date('2026-12-11T10:00:00Z')
+
+function t(id: string, day: string, club: string, name = NAME, pid = '1') {
+  return tournament(id, `Event ${id}`, day, [match({
+    draw: 'BS U13', winner: 1, dateIso: day, scores: [{ t1: 15, t2: 3 }],
+    team1: [{ name, playerId: pid }], team2: [{ name: `คู่แข่ง ${id}`, playerId: '99' }],
+  })], { [pid]: club })
+}
+
+let dir: string, reader: MatchDbReader
+beforeAll(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-club-'))
+  const file = path.join(dir, 'batmatch.db')
+  writeMatchDb(file, { byProvider: { bat: [
+    t('T1', '2025-10-03', 'ซาตี๋'),
+    t('T2', '2026-02-23', 'รร.พิทักษ์ศิษย์วิทยา'),
+    t('T3', '2026-05-12', 'อุทัยธานี'),
+    t('T4', '2026-09-25', 'Thailand'),
+    t('T5', '2026-11-02', 'ซาตี๋'),
+    t('T6', '2024-01-10', 'รร.เก่า'),
+    t('T7', '2026-11-02', 'ชมรม ก', 'ธนานนท์ อื่น', '2'),
+  ], bwf: [] }, levels: {}, links: [], sourceVersion: 'sv' })
+  reader = new MatchDbReader(file)
+})
+afterAll(() => { reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+const app = (body: object, status = 200) => jest.fn(async (_url: RequestInfo | URL) => new Response(JSON.stringify(body), { status }))
+
+test('one player returns profile club and affiliations by kind', async () => {
+  const fetchImpl = app({ club: 'บ้านทองหยอด', checkedAt: '2026-12-11T00:00:00.000Z', source: 'fetched' })
+  const r = await playerClub(reader, { player: NAME, appUrl: 'http://app', fetchImpl, now })
+  expect(r.players).toHaveLength(1)
+  const p = r.players[0]
+  expect(p).toMatchObject({ name: NAME, playerKey: KEY, profileClub: 'บ้านทองหยอด', checkedAt: '2026-12-11T00:00:00.000Z' })
+  expect(p.affiliations).toEqual([
+    { kind: 'club', name: 'ซาตี๋', lastPlayed: '2026-11-02', tournament: 'Event T5' },
+    { kind: 'country', name: 'Thailand', lastPlayed: '2026-09-25', tournament: 'Event T4' },
+    { kind: 'province', name: 'อุทัยธานี', lastPlayed: '2026-05-12', tournament: 'Event T3' },
+    { kind: 'school', name: 'รร.พิทักษ์ศิษย์วิทยา', lastPlayed: '2026-02-23', tournament: 'Event T2' },
+  ])
+  expect(fetchImpl.mock.calls[0][0]).toBe(`http://app/api/players/current-club?slug=${encodeURIComponent(KEY)}`)
+})
+
+test('several matches return each candidate', async () => {
+  const r = await playerClub(reader, { player: 'ธนานนท์', appUrl: 'http://app', fetchImpl: app({ club: 'x', checkedAt: 'c', source: 'cached' }), now })
+  expect(r.players.map(p => p.name).sort()).toEqual(['ธนานนท์ พิสฐศาสน์', 'ธนานนท์ อื่น'])
+})
+
+test('app unreachable gives profileClub null with a note', async () => {
+  const fetchImpl = jest.fn(async () => { throw new Error('ECONNREFUSED') })
+  const r = await playerClub(reader, { player: NAME, appUrl: 'http://app', fetchImpl, now })
+  expect(r.players[0].profileClub).toBeNull()
+  expect(r.players[0].note).toMatch(/ECONNREFUSED/)
+})
+
+test('a 502 with a stale club returns it with a note', async () => {
+  const r = await playerClub(reader, { player: NAME, appUrl: 'http://app', fetchImpl: app({ error: 'HTTP 503', club: 'แบดมินตันซาตี๋', checkedAt: '2026-11-01T00:00:00.000Z' }, 502), now })
+  expect(r.players[0]).toMatchObject({ profileClub: 'แบดมินตันซาตี๋', checkedAt: '2026-11-01T00:00:00.000Z' })
+  expect(r.players[0].note).toMatch(/503/)
+})
+
+test('appUrl null never fetches', async () => {
+  const fetchImpl = jest.fn()
+  const r = await playerClub(reader, { player: NAME, appUrl: null, fetchImpl, now })
+  expect(fetchImpl).not.toHaveBeenCalled()
+  expect(r.players[0].note).toBeDefined()
+})
+
+test('no BAT player found', async () => {
+  expect((await playerClub(reader, { player: 'ไม่มีชื่อนี้', appUrl: 'http://app', fetchImpl: jest.fn(), now })).players).toEqual([])
+})

@@ -26,6 +26,8 @@ export interface SchemaTable { name: string; type: 'table' | 'view'; rows: numbe
 export interface SchemaDescription { builtAt: string; sourceVersion: string; tables: SchemaTable[]; notes: string }
 export interface PlayerHit {
   provider: string; playerKey: string; name: string; club: string | null; country: string | null; birthYear: number | null; matches: number
+  /** The club (สโมสร) on the BAT profile when checked; null when not checked or none. */
+  profileClub: string | null
   /** Set when the player was found through a nickname: "ren → รวิณ". */
   nickname?: string
 }
@@ -100,6 +102,17 @@ export class MatchDbReader {
     if (this.db) { this.db.close(); this.db = null }
   }
 
+  /** A BAT player's entries since an ISO date, newest first: the name they
+   *  entered under, its kind, the match day and the tournament. */
+  affiliations(key: string, since: string): Array<{ club: string; kind: string; date: string; tournament: string }> {
+    return this.handle().prepare(`
+      SELECT mp.club, mp.club_kind AS kind, max(m.date) AS date, t.name AS tournament
+      FROM match_players mp JOIN matches m ON m.id = mp.match_id JOIN tournaments t ON t.id = m.tournament_id
+      WHERE mp.provider = 'bat' AND mp.player_key = ? AND mp.club IS NOT NULL AND mp.club_kind IS NOT NULL AND m.date >= ?
+      GROUP BY m.tournament_id, mp.club
+      ORDER BY date DESC`).all(key, since) as Array<{ club: string; kind: string; date: string; tournament: string }>
+  }
+
   /** player_key → birth year, for one provider's players whose year is known. */
   birthYears(provider: string): Map<string, number> {
     const rows = this.handle()
@@ -138,6 +151,7 @@ export class MatchDbReader {
     const byNickname = nicknames.map(() => `lower(p.display_name) LIKE ? ESCAPE '\\'`).join(' OR ') || '0'
     const hits = this.handle().prepare(`
       SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country, p.birth_year AS birthYear,
+        p.profile_club AS profileClub,
         (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches,
         (${byNickname}) AS viaNickname
       FROM players p
