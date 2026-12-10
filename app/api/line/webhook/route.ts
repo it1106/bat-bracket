@@ -146,6 +146,7 @@ async function answerInBackground(token: string, replyToken: string, question: s
       text = result.text
       log = { model: cfg.model, rounds: result.rounds, tools: result.tools,
         promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome,
+        ...(result.toolErrors?.length && { toolErrors: result.toolErrors }),
         ...(result.error && { error: result.error }) }
     } finally {
       await tools.close()

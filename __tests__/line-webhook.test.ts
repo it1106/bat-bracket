@@ -13,7 +13,7 @@ const answerMock = answerFreeForm as jest.MockedFunction<typeof answerFreeForm>
 const toolsMock = openBatmatchTools as jest.MockedFunction<typeof openBatmatchTools>
 const closeTools = jest.fn(async () => {})
 const freeFormResult = (text = 'Warin won 12 matches\nhttps://batmatch.app'): FreeFormResult =>
-  ({ text, outcome: 'answered', rounds: 2, tools: ['find_player'], promptTokens: 10, completionTokens: 5 })
+  ({ text, outcome: 'answered', rounds: 2, tools: ['find_player'], toolErrors: [], promptTokens: 10, completionTokens: 5 })
 import { readRankingCache, __setRankingCacheRootForTesting } from '@/lib/ranking/cache'
 
 const secret = 'line-fixture-signing-key'
@@ -397,4 +397,14 @@ test('the log line carries the failure reason', async () => {
   await __settleLineWorkForTesting()
   const line = info.mock.calls.find(([tag]) => tag === '[line-freeform]')
   expect(JSON.parse(line?.[1] as string).error).toBe('BadRequestError 400')
+})
+
+test('the log line carries tool errors', async () => {
+  enableFreeForm()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  answerMock.mockResolvedValue({ ...freeFormResult(), toolErrors: ['query: no such column: x'] })
+  await send([dm('!bat anything')])
+  await __settleLineWorkForTesting()
+  const line = info.mock.calls.find(([tag]) => tag === '[line-freeform]')
+  expect(JSON.parse(line?.[1] as string).toolErrors).toEqual(['query: no such column: x'])
 })

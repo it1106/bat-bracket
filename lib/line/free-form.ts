@@ -16,6 +16,8 @@ export type FreeFormResult = {
   outcome: 'answered' | 'fallback' | 'timeout'
   rounds: number
   tools: string[]
+  /** One "tool: reason" entry per failed tool call, reason cut to 80 characters. */
+  toolErrors: string[]
   promptTokens: number
   completionTokens: number
   /** Why the answer fell back: error kind, HTTP status and code only, never a message. */
@@ -59,7 +61,7 @@ export async function answerFreeForm(question: string, deps: {
 }): Promise<FreeFormResult> {
   const signal = AbortSignal.timeout(deps.timeoutMs ?? FREE_FORM_TIMEOUT_MS)
   const maxRounds = deps.maxRounds ?? MAX_ROUNDS
-  const result: FreeFormResult = { text: FALLBACK_TEXT, outcome: 'fallback', rounds: 0, tools: [], promptTokens: 0, completionTokens: 0 }
+  const result: FreeFormResult = { text: FALLBACK_TEXT, outcome: 'fallback', rounds: 0, tools: [], toolErrors: [], promptTokens: 0, completionTokens: 0 }
   const messages: ChatCompletionMessageParam[] = [
     { role: 'system', content: buildSystemPrompt(deps.now ?? new Date()) },
     { role: 'user', content: question },
@@ -92,6 +94,7 @@ export async function answerFreeForm(question: string, deps: {
         if (signal.aborted) throw signal.reason
         result.tools.push(call.function.name)
         const output = await Promise.race([deps.tools.call(call.function.name, call.function.arguments), stop])
+        if (output.startsWith('Error:')) result.toolErrors.push(`${call.function.name}: ${output.slice(6).trim().slice(0, 80)}`)
         messages.push({ role: 'tool', tool_call_id: call.id, content: output })
       }
     }

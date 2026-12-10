@@ -158,3 +158,16 @@ test('an empty answer records the finish reason', async () => {
   const { create } = scripted(empty)
   expect((await run(create)).error).toBe('empty answer (finish_reason=length)')
 })
+
+test('failed tool calls are recorded with a short reason', async () => {
+  const { create } = scripted(toolCall('query', '{"sql":"SELECT x"}'), answer('no data'))
+  const result = await run(create, fakeTools(`Error: no such column: x${' pad'.repeat(50)}`))
+  expect(result.toolErrors).toHaveLength(1)
+  expect(result.toolErrors[0].startsWith('query: no such column: x')).toBe(true)
+  expect(result.toolErrors[0].length).toBeLessThanOrEqual('query: '.length + 80)
+})
+
+test('successful tool calls record no errors', async () => {
+  const { create } = scripted(toolCall('query', '{}'), answer('ok'))
+  expect((await run(create)).toolErrors).toEqual([])
+})
