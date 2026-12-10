@@ -33,9 +33,9 @@ describe('batmatch-db MCP server', () => {
   })
   afterAll(async () => { await client.close(); reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
 
-  test('lists exactly the four read-only tools', async () => {
+  test('lists exactly the five read-only tools', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(t => t.name).sort()).toEqual(['describe_schema', 'find_player', 'live_schedule', 'query'])
+    expect(tools.map(t => t.name).sort()).toEqual(['describe_schema', 'find_player', 'get_ranking', 'live_schedule', 'query'])
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true)
   })
 
@@ -155,6 +155,11 @@ describe('batmatch-db over stdio, started from another directory', () => {
     await client.connect(transport)
     const r = await client.callTool({ name: 'query', arguments: { sql: 'SELECT count(*) FROM matches' } })
     expect(json(r).rows).toEqual([[3]])
+    // The ranking module loads from another directory too (no @/ imports at
+    // runtime): with no ranking cache it answers with a tool error, not a crash.
+    const rk = await client.callTool({ name: 'get_ranking', arguments: { category: 'BS U15' } }) as TextResult
+    expect(rk.isError).toBe(true)
+    expect(rk.content[0].text).toMatch(/No ranking board/)
     await client.close()
     fs.rmSync(dir, { recursive: true, force: true })
   }, 30000)

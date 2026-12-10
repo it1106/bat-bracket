@@ -15,6 +15,7 @@ import { MatchDbReader, MAX_ROWS, QUERY_TIMEOUT_MS } from '../../lib/match-db/qu
 import { filterLiveSchedule, liveSchedulePath, readLiveSchedule } from '../../lib/match-db/live'
 import { AliasStore } from '../../lib/search-aliases-store'
 import { aliasHits } from '../../lib/searchAliasExpand'
+import { getRanking, setRankingDir } from './ranking'
 
 /** BATMATCH_DB, else the repo's .cache/batmatch.db located from this file,
  *  so the server works whatever directory SSH starts it in. */
@@ -34,8 +35,17 @@ async function run(fn: () => unknown | Promise<unknown>): Promise<ToolResult> {
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
-export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?: string; aliasFile?: string } = {}): McpServer {
+export function createBatmatchDbServer(reader: MatchDbReader, opts: {
+  liveFile?: string
+  aliasFile?: string
+  /** The app's .cache/players directory (ranking boards and player detail). */
+  rankingDir?: string
+  /** The running app, for fetching a player's missing ranking detail. Null: never fetch. */
+  appUrl?: string | null
+} = {}): McpServer {
   const liveFile = opts.liveFile ?? liveSchedulePath(serverDbPath())
+  setRankingDir(opts.rankingDir ?? path.join(path.dirname(serverDbPath()), 'players'))
+  const appUrl = opts.appUrl === undefined ? (process.env.BATMATCH_APP_URL || 'http://127.0.0.1:3000') : opts.appUrl
   // Nicknames are the site's search aliases (managed on /bmstats), kept next
   // to the DB. Re-read when the file changes.
   const aliasStore = new AliasStore(opts.aliasFile ?? path.join(path.dirname(serverDbPath()), 'search-aliases.json'))
@@ -96,6 +106,30 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: { liveFile?:
     const nicknames = args.player ? aliasHits(args.player, aliases).map(a => `${a.key} → ${a.value}`) : []
     return { generatedAt: live.generatedAt, ageMinutes, ...(nicknames.length && { nicknames }), count: matches.length, matches }
   }))
+
+  server.registerTool('get_ranking', {
+    description: 'Official BAT and BWF (Badminton Asia Junior) rankings, from the weekly publications BATMatch keeps. '
+      + 'Without a player: the board for a category (top `limit`). With a player: every category they are ranked in — rank, '
+      + 'points, partner for doubles, and the results that make up the points (tournament, credit, whether it is in the counted '
+      + 'top 10, and dropsOn: the first publication without it) — plus deductions: each future publication where the total '
+      + 'changes, what drops, what replaces it from outside the top 10, and the points before and after (to as_of, else a year '
+      + 'ahead). Give as_of (YYYY-MM-DD) for the projected points and rank on that date, with the players around them. '
+      + 'Rankings count the best 10 results over 52 weeks; projections assume no new results, and competitors without a '
+      + 'cached ranking detail keep their current points (competitorsWithDetail says how many were projected). '
+      + 'Categories use the BAT labels: BS/GS/BD/GD/XD with an age group (BS U15, XD U13), or MS/WS/MD/WD/XD for open. '
+      + 'Players are found by registered name (Thai on BAT, English on BWF) or a nickname the site knows (e.g. "Ren").',
+    inputSchema: {
+      player: z.string().optional().describe('Part of a player name, a nickname the site knows, or a playerKey'),
+      category: z.string().optional().describe('e.g. "BS U15", "GD U13", "XD U17", "MS"; required without a player'),
+      provider: z.enum(['bat', 'bwf']).optional().describe('Only this provider; default both'),
+      as_of: z.string().optional().describe('Project to this date, YYYY-MM-DD (e.g. 2027-03-31)'),
+      limit: z.number().int().min(1).max(500).optional().describe('Board rows to return, default 20'),
+    },
+    annotations: { ...READ_ONLY, idempotentHint: false, openWorldHint: true },
+  }, (args) => run(() => getRanking({
+    player: args.player, category: args.category, provider: args.provider, asOf: args.as_of, limit: args.limit,
+    aliases: aliasStore.list(), appUrl,
+  })))
 
   return server
 }
