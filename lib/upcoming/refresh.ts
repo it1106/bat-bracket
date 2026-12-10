@@ -8,11 +8,11 @@ import { readMeta } from '@/lib/tournament-meta'
 import { parseBatEvents, type BatEvent } from './bat-events'
 
 /** Keeps a cached copy of badmintonthai.or.th's upcoming events, fetched at
- *  most hourly. A failed fetch or an empty parse never replaces the last good
+ *  most every 3 hours. A failed fetch or an empty parse never replaces the last good
  *  copy. */
 
 export const UPCOMING_URL = 'https://badmintonthai.or.th/events/'
-export const UPCOMING_REFRESH_MS = 3_600_000
+export const UPCOMING_REFRESH_MS = 3 * 3_600_000
 
 const cacheSchema = z.object({
   fetchedAt: z.string(),

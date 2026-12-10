@@ -284,7 +284,7 @@ export async function register() {
             return
           }
           await runDiscoveryCycle(deps)
-          // Upcoming BAT events for the match DB (at most hourly). A change to
+          // Upcoming BAT events for the match DB (at most every 3 hours). A change to
           // the list or a level rebuilds below, even with no tournament in play.
           const { refreshUpcomingBatEvents } = await import('./lib/upcoming/refresh')
           const upcoming = await refreshUpcomingBatEvents().catch(() => ({ changed: false }))
