@@ -7,8 +7,10 @@ import { readMeta } from '@/lib/tournament-meta'
 import { readIdentityMap } from '@/lib/player-index-cache'
 import { readBatBirthYears } from '@/lib/bat-player-cache'
 import { readKnownDobs } from '@/lib/bwf-player-dob-cache'
+import { getLevelOverrides } from '@/lib/tournament-level-overrides'
+import { readUpcomingEvents } from '@/lib/upcoming/refresh'
 import * as build from './build'
-import type { MatchDbInputs } from './build'
+import { bangkokToday, type MatchDbInputs } from './build'
 import { matchDbPath, MATCH_DB_SCHEMA_VERSION } from './schema'
 
 export type SyncResult =
@@ -16,7 +18,7 @@ export type SyncResult =
   | { status: 'unchanged' }
   | { status: 'failed'; error: string }
 
-type Extras = Pick<MatchDbInputs, 'levels' | 'links' | 'batBirthYears' | 'bwfDobs'>
+type Extras = Pick<MatchDbInputs, 'levels' | 'links' | 'batBirthYears' | 'bwfDobs' | 'upcoming'>
 
 const STALE_TMP_MS = 3600_000
 
@@ -32,7 +34,14 @@ async function defaultExtras(byProvider: MatchDbInputs['byProvider']): Promise<E
   const bwfDobs = byProvider.bwf?.length ? await readKnownDobs().catch(() => ({})) : {}
   const map = await readIdentityMap().catch(() => null)
   const links = (map?.matches || []).filter(m => !m.rejected).map(m => ({ batSlug: m.batSlug, bwfSlug: m.bwfSlug }))
-  return { levels, links, batBirthYears, bwfDobs }
+  const overrides = getLevelOverrides()
+  const upcoming = []
+  for (const e of readUpcomingEvents()) {
+    const id = e.tournamentId
+    const level = id ? (await readMeta(id).catch(() => null))?.level ?? overrides.get(id.toUpperCase()) ?? null : null
+    upcoming.push({ ...e, level })
+  }
+  return { levels, links, batBirthYears, bwfDobs, upcoming }
 }
 
 function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras): string {
@@ -53,6 +62,9 @@ function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras):
   const sorted = (o: Record<string, unknown> = {}) => Object.keys(o).sort().map(k => [k, o[k]])
   h.update(JSON.stringify(sorted(extras.bwfDobs)))
   h.update(JSON.stringify(sorted(extras.batBirthYears).map(([t, y]) => [t, sorted(y as Record<string, string>)])))
+  // The upcoming list changes without any match changing, and only the
+  // events still ahead matter, so hash them with today's date.
+  h.update(JSON.stringify([bangkokToday(), extras.upcoming ?? []]))
   h.update(JSON.stringify([...extras.links].sort((a, b) => (a.batSlug + a.bwfSlug).localeCompare(b.batSlug + b.bwfSlug))))
   return h.digest('hex')
 }

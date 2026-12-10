@@ -2,6 +2,8 @@ import Database from 'better-sqlite3'
 import type { PlayerIndexTournamentInput } from '@/lib/types'
 import { nameToSlug, stripSeed, normalizeRound, isResolvedMatch } from '../playerIndex'
 import { SCHEMA_SQL, MATCH_DB_SCHEMA_VERSION } from './schema'
+import { AGE_GROUPS, POINTS_ROUNDS, pointsFor } from '../points/bat-points'
+import type { BatEvent } from '../upcoming/bat-events'
 
 export type MatchDbProvider = 'bat' | 'bwf'
 
@@ -15,7 +17,15 @@ export interface MatchDbInputs {
   batBirthYears?: Record<string, Record<string, string>>
   /** BWF player id -> date of birth (YYYY-MM-DD) */
   bwfDobs?: Record<string, string>
+  /** Upcoming BAT events with their level (null when unknown). */
+  upcoming?: Array<BatEvent & { level: number | null }>
+  /** ISO date; events that ended before it are left out. Default: today in Asia/Bangkok. */
+  today?: string
   sourceVersion: string
+}
+
+export function bangkokToday(now = new Date()): string {
+  return new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10)
 }
 
 type Discipline = 'MS' | 'WS' | 'MD' | 'WD' | 'XD'
@@ -173,6 +183,17 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
           dob = coalesce(dob, (SELECT o.dob FROM players o WHERE o.provider <> players.provider AND o.player_key = players.linked_key
             AND (players.birth_year IS NULL OR substr(o.dob, 1, 4) = CAST(players.birth_year AS TEXT))))
         WHERE linked_key IS NOT NULL AND (birth_year IS NULL OR dob IS NULL)`)
+      const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      const today = inputs.today ?? bangkokToday()
+      for (const e of inputs.upcoming ?? []) {
+        if (e.endDate < today) continue
+        insUpcoming.run(e.name, e.startDate, e.endDate, e.venue || null, e.level, e.tournamentId, e.url)
+      }
+      const insPoints = db.prepare('INSERT INTO bat_points (level, age_group, round, points) VALUES (?, ?, ?, ?)')
+      for (let level = 1; level <= 6; level++) {
+        for (const age of AGE_GROUPS) for (const round of POINTS_ROUNDS) insPoints.run(level, age, round, pointsFor(level, age, round))
+      }
       insMeta.run('source_version', inputs.sourceVersion)
       insMeta.run('schema_version', String(MATCH_DB_SCHEMA_VERSION))
       insMeta.run('built_at', new Date().toISOString())

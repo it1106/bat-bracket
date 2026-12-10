@@ -2,7 +2,7 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 3
+export const MATCH_DB_SCHEMA_VERSION = 4
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
@@ -117,7 +117,35 @@ FROM match_players mp
 JOIN matches m ON m.id = mp.match_id
 LEFT JOIN tournaments t ON t.id = m.tournament_id
 LEFT JOIN players pl ON pl.provider = mp.provider AND pl.player_key = mp.player_key;
+
+CREATE TABLE upcoming_tournaments (
+  name TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  venue TEXT,
+  level INTEGER,
+  tournament_id TEXT,
+  url TEXT
+);
+
+CREATE TABLE bat_points (
+  level INTEGER NOT NULL,
+  age_group TEXT NOT NULL,
+  round TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  PRIMARY KEY (level, age_group, round)
+);
 `
+
+/** Upcoming BAT tournaments at a given level or higher (Level 1 is the
+ *  highest), soonest first. Parameter: level. Quoted in SCHEMA_NOTES. */
+export const UPCOMING_BY_LEVEL_SQL = `SELECT name, start_date, end_date, venue, level
+FROM upcoming_tournaments
+WHERE level <= ?
+ORDER BY start_date`
+
+/** BAT ranking points for one finish. Parameters: level, age_group, round. */
+export const POINTS_SQL = `SELECT points FROM bat_points WHERE level = ? AND age_group = ? AND round = ?`
 
 /** Conventions the AI needs before writing SQL. Returned by describe_schema. */
 /** Each of one player's matches with the oldest opponent's birth year
@@ -154,5 +182,9 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 ${OPPONENT_BIRTH_YEARS_SQL}
 - Who beat a player: the score is matches.score_text (not a player_matches column). A player's losses, newest first (params: provider, player_key):
 ${LOSSES_SQL}
+- upcoming_tournaments lists BAT tournaments that have not finished yet, from the Badminton Association of Thailand's calendar (badmintonthai.or.th): name, start_date/end_date (ISO), venue, level (BAT level 1-6, 1 is the highest; NULL when not known yet) and tournament_id (the BAT tournament id, NULL when the calendar has no link yet). It holds no matches or entries. Upcoming tournaments at level 2 or higher, soonest first (param: level):
+${UPCOMING_BY_LEVEL_SQL}
+- bat_points is BAT's accumulated ranking-points table: points for a finish by level (1-6), age_group ('Open' for MS/WS/MD/WD/XD with no age; U19, U17, U15, U13, U11, U9) and round ('Winner', 'RunnerUp', 'SF', 'QF', 'R16', 'R32', 'R64', 'R128', 'R256'). Points are the same for every discipline in an age group (BS U15 and GD U15 share a row). E.g. the BS U15 Level 2 winner (params: 2, 'U15', 'Winner'):
+${POINTS_SQL}
 - Only finished matches (a winner, walkover or retirement) are stored, and the database is rebuilt at most hourly while tournaments are in play. For matches not played yet ("who does X play next", today's order of play) or played in the last hour, use the live_schedule tool; its players carry the same player_key, so look up past meetings here with it.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

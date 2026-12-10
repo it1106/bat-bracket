@@ -26,6 +26,7 @@ In DM mode (and in the allowed group in `both` mode), any other `!bat <question>
   - Questions are capped at 500 characters.
   - At most 2 questions run at once per PM2 worker; beyond that the bot replies "busy".
   - A failure or timeout gets a short Thai/English fallback.
+- **Upcoming tournaments and points.** The database also holds `upcoming_tournaments` (BAT's calendar from badmintonthai.or.th, refreshed at most hourly, with each tournament's level from its regulations) and `bat_points` (BAT ranking points by level, age group and round), so the bot can answer "which Level 2 events are next month" or "how many points does the BS U15 Level 2 winner get".
 - **Logging.** One `[line-freeform]` line per question: model, rounds, tool names, duration, token counts, outcome, failed tool calls with a short reason, and how many remembered exchanges were used (`memory`). The question and reply text are never logged.
 - **Memory.** Each DM keeps its last 3 answered exchanges for 10 minutes, so follow-ups work. They live in `.cache/line-memory/` (next to the match database), one JSON file per chat, named by a SHA-256 hash of the LINE user ID. Fallback replies and tool results aren't kept, and fixed commands don't use memory. Deleting that folder clears it.
 - **OpenRouter account.** In privacy settings, exclude providers that train on prompts.
