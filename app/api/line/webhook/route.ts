@@ -34,7 +34,7 @@ const lineEvent = z.object({
   source: z.object({
     type: z.string(), groupId: z.string().optional(), userId: z.string().optional(), roomId: z.string().optional(),
   }).optional(),
-  message: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+  message: z.object({ type: z.string(), text: z.string().optional(), quoteToken: z.string().max(256).optional() }).optional(),
   replyToken: z.string().min(1).max(256).optional(),
   webhookEventId: z.string().min(1).max(128).optional(),
 })
@@ -113,12 +113,12 @@ async function rankingReply(category: string): Promise<string> {
   }
 }
 
-async function replyToLine(token: string, replyToken: string, text: string) {
+async function replyToLine(token: string, replyToken: string, text: string, quoteToken?: string) {
   try {
     const response = await fetch(REPLY_URL, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ replyToken, messages: [{ type: 'text', text }] }),
+      body: JSON.stringify({ replyToken, messages: [{ type: 'text', text, ...(quoteToken && { quoteToken }) }] }),
     })
     void response.body?.cancel().catch(() => {})
     if (!response.ok) console.warn('[line-webhook] LINE reply rejected', response.status)
@@ -135,27 +135,31 @@ function showLoading(token: string, chatId: string): void {
   }).then(r => { void r.body?.cancel().catch(() => {}) }, () => {})
 }
 
+/** Where a free-form question came from. memoryKey is absent when LINE sent
+ *  no user ID; quoteToken is set only for group replies. */
+type Chat = { kind: 'dm' | 'group'; memoryKey?: string; quoteToken?: string }
+
 /** Answers one question after the webhook has returned. Logs metadata only. */
-async function answerInBackground(token: string, replyToken: string, question: string, cfg: LlmConfig, userId: string): Promise<void> {
+async function answerInBackground(token: string, replyToken: string, question: string, cfg: LlmConfig, chat: Chat): Promise<void> {
   const started = Date.now()
-  const history = readMemory(userId)
+  const history = chat.memoryKey ? readMemory(chat.memoryKey) : []
   let text = FALLBACK_TEXT
-  let log: Record<string, unknown> = { model: cfg.model, rounds: 0, tools: [], promptTokens: 0, completionTokens: 0, outcome: 'error', memory: history.length }
+  let log: Record<string, unknown> = { model: cfg.model, rounds: 0, tools: [], promptTokens: 0, completionTokens: 0, outcome: 'error', chat: chat.kind, memory: history.length }
   try {
     const tools = await openBatmatchTools()
     try {
       const result = await answerFreeForm(question, { create: createChatCreate(cfg), model: cfg.model, tools, history })
       text = result.text
-      if (result.outcome === 'answered') saveTurn(userId, question, result.text)
+      if (result.outcome === 'answered' && chat.memoryKey) saveTurn(chat.memoryKey, question, result.text)
       log = { model: cfg.model, rounds: result.rounds, tools: result.tools,
-        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome, memory: history.length,
+        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome, chat: chat.kind, memory: history.length,
         ...(result.toolErrors?.length && { toolErrors: result.toolErrors }),
         ...(result.error && { error: result.error }) }
     } finally {
       await tools.close()
     }
   } catch { /* tools failed to open: reply with the fallback */ }
-  await replyToLine(token, replyToken, text)
+  await replyToLine(token, replyToken, text, chat.quoteToken)
   console.info('[line-freeform]', JSON.stringify({ ...log, ms: Date.now() - started }))
 }
 
@@ -176,8 +180,8 @@ export async function POST(request: Request): Promise<Response> {
     return new Response(null, { status: 400 })
   }
   const mode = process.env.LINE_PILOT_MODE ?? 'group'
-  const group = mode === 'group' ? process.env.LINE_ALLOWED_GROUP_ID : undefined
-  const user = mode === 'dm' ? process.env.LINE_ALLOWED_USER_ID : undefined
+  const group = mode === 'group' || mode === 'both' ? process.env.LINE_ALLOWED_GROUP_ID || undefined : undefined
+  const user = mode === 'dm' || mode === 'both' ? process.env.LINE_ALLOWED_USER_ID : undefined
   const dmEnabled = user !== undefined && USER_ID.test(user)
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN
   if (!token || (!group && !dmEnabled)) return new Response(null, { status: 200 })
@@ -186,27 +190,30 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed.success) continue
     const event = parsed.data
     const source = event.source
-    const allowed = mode === 'dm'
-      ? dmEnabled && source?.type === 'user' && source.userId === user &&
-        source.groupId === undefined && source.roomId === undefined
-      : mode === 'group' && source?.type === 'group' && source.groupId === group
-    if (!allowed || event.mode !== 'active' || event.type !== 'message' ||
+    const isDm = dmEnabled && source?.type === 'user' && source.userId === user &&
+      source.groupId === undefined && source.roomId === undefined
+    const isGroup = group !== undefined && source?.type === 'group' && source.groupId === group
+    if (!(isDm || isGroup) || event.mode !== 'active' || event.type !== 'message' ||
       event.message?.type !== 'text' || !event.replyToken || !event.webhookEventId) continue
     const text = event.message.text?.trim() ?? ''
     const match = RANK_COMMAND.exec(text)
     if (!match) {
       const question = FREE_FORM.exec(text)?.[1].trim()
-      const cfg = mode === 'dm' && question ? readLlmConfig() : null
+      const cfg = question && (isDm || (isGroup && mode === 'both')) ? readLlmConfig() : null
       if (!question || !cfg || !claimEvent(event.webhookEventId)) continue
-      if (question.length > QUESTION_MAX_CHARS) { await replyToLine(token, event.replyToken, TOO_LONG); continue }
-      if (inFlight() >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY); continue }
-      showLoading(token, user as string)
+      const member = source?.userId
+      const chat: Chat = isDm ? { kind: 'dm', memoryKey: user }
+        : { kind: 'group', memoryKey: member && USER_ID.test(member) ? `${group}:${member}` : undefined,
+            quoteToken: event.message.quoteToken }
+      if (question.length > QUESTION_MAX_CHARS) { await replyToLine(token, event.replyToken, TOO_LONG, chat.quoteToken); continue }
+      if (inFlight() >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY, chat.quoteToken); continue }
+      if (isDm) showLoading(token, user as string)
       const replyToken = event.replyToken
-      runInBackground(() => answerInBackground(token, replyToken, question, cfg, user as string))
+      runInBackground(() => answerInBackground(token, replyToken, question, cfg, chat))
       continue
     }
     const category = match[1].toUpperCase().replace(/[ \t]+/g, ' ')
-    if (mode === 'group' && category !== 'BS U15') continue
+    if (isGroup && mode === 'group' && category !== 'BS U15') continue
     if (!claimEvent(event.webhookEventId)) continue
 
     const reply = await rankingReply(category).catch(() => UNAVAILABLE)

@@ -453,3 +453,118 @@ test('fixed commands do not touch memory', async () => {
   await __settleLineWorkForTesting()
   expect(memoryFiles()).toEqual([])
 })
+
+const otherUser = `U${'c'.repeat(32)}`
+const gm = (text = '!bat hi', sender: string | null = userId, group = groupId) => {
+  const e = event(text, group)
+  return { ...e, source: { type: 'group', groupId: group, ...(sender && { userId: sender }) },
+    message: { ...e.message, quoteToken: 'q-1' } }
+}
+const enableBoth = () => {
+  enableFreeForm()
+  process.env.LINE_PILOT_MODE = 'both'
+}
+const settle = () => __settleLineWorkForTesting()
+
+test('both mode answers a group question with a quote', async () => {
+  enableBoth()
+  await send([gm('!bat hi')])
+  await settle()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(replies()[0].messages[0].quoteToken).toBe('q-1')
+  expect(loadingCalls()).toHaveLength(0)
+})
+
+test('both mode still answers DM', async () => {
+  enableBoth()
+  await send([dm('!bat hi')])
+  await settle()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(loadingCalls()).toHaveLength(1)
+  expect(replies()[0].messages[0].quoteToken).toBeUndefined()
+})
+
+test('both mode ignores other groups', async () => {
+  enableBoth()
+  await send([gm('!bat hi', userId, `C${'d'.repeat(32)}`)])
+  await settle()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(replies()).toHaveLength(0)
+})
+
+test('both mode ignores other DM users', async () => {
+  enableBoth()
+  await send([dm('!bat hi', otherUser)])
+  await settle()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(replies()).toHaveLength(0)
+})
+
+test('group mode never answers free-form', async () => {
+  enableFreeForm()
+  process.env.LINE_PILOT_MODE = 'group'
+  await send([gm('!bat hi')])
+  await settle()
+  expect(answerMock).not.toHaveBeenCalled()
+})
+
+test('both mode with no group ID serves DM only', async () => {
+  enableBoth()
+  delete process.env.LINE_ALLOWED_GROUP_ID
+  await send([gm('!bat hi')])
+  await settle()
+  expect(answerMock).not.toHaveBeenCalled()
+  await send([dm('!bat hi')])
+  await settle()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+})
+
+test('group memory is per member', async () => {
+  enableBoth()
+  answerMock.mockResolvedValueOnce(freeFormResult('A1'))
+  await send([gm('!bat from A', userId)])
+  await settle()
+  await send([gm('!bat from B', otherUser)])
+  await settle()
+  await send([gm('!bat A again', userId)])
+  await settle()
+  expect(answerMock.mock.calls[1][1].history).toEqual([])
+  expect(answerMock.mock.calls[2][1].history).toEqual([expect.objectContaining({ q: 'from A', a: 'A1' })])
+})
+
+test('group memory is separate from DM memory', async () => {
+  enableBoth()
+  await send([dm('!bat in dm')])
+  await settle()
+  await send([gm('!bat in group')])
+  await settle()
+  expect(answerMock.mock.calls[1][1].history).toEqual([])
+})
+
+test('group message without userId gets no memory', async () => {
+  enableBoth()
+  await send([gm('!bat anon', null)])
+  await settle()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(answerMock.mock.calls[0][1].history).toEqual([])
+  expect(memoryFiles()).toEqual([])
+})
+
+test('log line says which chat without IDs', async () => {
+  enableBoth()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  await send([gm('!bat hi')])
+  await settle()
+  const line = info.mock.calls.find(([tag]) => tag === '[line-freeform]')?.[1] as string
+  expect(JSON.parse(line).chat).toBe('group')
+  expect(line).not.toContain(groupId)
+  expect(line).not.toContain(userId)
+})
+
+test('both mode allows any ranking category in the group', async () => {
+  enableBoth()
+  await send([gm('!bat ranking BS U17')])
+  await settle()
+  expect(replies()).toHaveLength(1)
+  expect(answerMock).not.toHaveBeenCalled()
+})
