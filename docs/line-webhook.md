@@ -1,10 +1,10 @@
 # BatMatch LINE pilot
 
-In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply; other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`; in `both` mode the allowed group gets every category. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
+In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply. In a DM the `!bat` prefix is optional (`ranking BS U17` or a plain question works); in a group it is required and other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`; in `both` mode the allowed group gets every category. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
 
 ## Both mode: DM plus the group
 
-`LINE_PILOT_MODE=both` serves Ed's DM (`LINE_ALLOWED_USER_ID`) and one group (`LINE_ALLOWED_GROUP_ID`) at once. Each half works only if its ID is set. Other groups and other users are ignored.
+`LINE_PILOT_MODE=both` serves the allowed DM users (`LINE_ALLOWED_USER_ID`) and one group (`LINE_ALLOWED_GROUP_ID`) at once. Each half works only if its ID is set. Other groups and other users are ignored.
 
 - **Free-form in the group.** Any member of the allowed group can ask `!bat <question>`, with the same limits as the DM. The 2-at-once limit is shared by the DM and the group. There is no per-person cap.
 - **Replies quote the question**, so the group can see what each answer is for. LINE has no typing indicator in groups.
@@ -14,7 +14,7 @@ In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categor
 
 ## Free-form questions
 
-In DM mode (and in the allowed group in `both` mode), any other `!bat <question>` (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. `group` mode never reaches the LLM; in `both` mode only the allowed group does.
+In DM mode (and in the allowed group in `both` mode), any other `!bat <question>` (in a DM, any other text, with or without `!bat`) (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. `group` mode never reaches the LLM; in `both` mode only the allowed group does.
 
 - **Settings** in the server's protected environment: `LLM_API_KEY`, `LLM_MODEL` (a tool-calling model id) and optionally `LLM_BASE_URL` (default `https://openrouter.ai/api/v1`). Free-form is off unless both the key and the model are set. Reload with `pm2 reload bat-bracket` after changing them.
 - **How a question is answered.**
@@ -26,8 +26,9 @@ In DM mode (and in the allowed group in `both` mode), any other `!bat <question>
   - Questions are capped at 500 characters.
   - At most 2 questions run at once per PM2 worker; beyond that the bot replies "busy".
   - A failure or timeout gets a short Thai/English fallback.
-- **Upcoming tournaments and points.** The database also holds `upcoming_tournaments` (BAT's calendar from badmintonthai.or.th, refreshed at most hourly, with each tournament's level from its regulations) and `bat_points` (BAT ranking points by level, age group and round), so the bot can answer "which Level 2 events are next month" or "how many points does the BS U15 Level 2 winner get".
+- **Upcoming tournaments and points.** The database also holds `upcoming_tournaments` (BAT's calendar from badmintonthai.or.th, refreshed at most every 3 hours, with each tournament's level from its regulations) and `bat_points` (BAT ranking points by level, age group and round), so the bot can answer "which Level 2 events are next month" or "how many points does the BS U15 Level 2 winner get".
 - **Logging.** One `[line-freeform]` line per question: model, rounds, tool names, duration, token counts, outcome, failed tool calls with a short reason, and how many remembered exchanges were used (`memory`). The question and reply text are never logged.
+- **Several DM users.** `LINE_ALLOWED_USER_ID` takes a comma-separated list of LINE user IDs (`U` + 32 hex digits). If any entry is malformed, DMs are off for everyone rather than half-working. Each user gets their own memory and typing indicator. The 2-at-once limit is shared by all of them and the group; there is no per-person cap, and every DM text is a model call. Reload with `pm2 reload bat-bracket --update-env` after changing the list.
 - **Memory.** Each DM keeps its last 3 answered exchanges for 10 minutes, so follow-ups work. They live in `.cache/line-memory/` (next to the match database), one JSON file per chat, named by a SHA-256 hash of the LINE user ID. Fallback replies and tool results aren't kept, and fixed commands don't use memory. Deleting that folder clears it.
 - **OpenRouter account.** In privacy settings, exclude providers that train on prompts.
 - **Turn it off.** Clear `LLM_API_KEY` and reload.

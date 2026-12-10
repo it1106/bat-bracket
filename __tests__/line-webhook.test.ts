@@ -221,7 +221,7 @@ test.each([undefined, 'group'])('group mode (%s) does not authorize configured D
   expect(JSON.parse(reply.mock.calls[0][1]?.body as string).replyToken).toBe(groupEvent.replyToken)
 })
 
-test.each([undefined, '', 'invalid', `${userId},${userId}`, `${userId}\n`])('DM mode fails closed with unusable user config %#', async allowed => {
+test.each([undefined, '', 'invalid', `${userId},invalid`, `${userId},`, `${userId}\n`])('DM mode fails closed with unusable user config %#', async allowed => {
   process.env.LINE_PILOT_MODE = 'dm'
   if (allowed !== undefined) process.env.LINE_ALLOWED_USER_ID = allowed
   expect((await send([dm(), event()])).status).toBe(200)
@@ -295,10 +295,26 @@ test.each(['!bat', '!bat   ', '!BAT\t'])('bare !bat is ignored %#', async text =
   expect(reply).not.toHaveBeenCalled()
 })
 
-test('plain text is ignored', async () => {
+test('a DM question without !bat is answered', async () => {
   enableFreeForm()
-  await send([dm('hello')])
+  await send([dm('วริณ ปีนี้ชนะกี่ครั้ง')])
   await __settleLineWorkForTesting()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(answerMock.mock.calls[0][0]).toBe('วริณ ปีนี้ชนะกี่ครั้ง')
+})
+
+test('a DM ranking command without !bat is the fixed command', async () => {
+  enableFreeForm()
+  await send([dm('ranking BS U17')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(replies()[0].messages[0].text).toContain('U17 Fixture')
+})
+
+test('a group message without !bat is ignored', async () => {
+  enableBoth()
+  await send([gm('hello')])
+  await settle()
   expect(answerMock).not.toHaveBeenCalled()
   expect(reply).not.toHaveBeenCalled()
 })
@@ -606,4 +622,44 @@ test('a group answer is resent without the quote if LINE rejects the quoted repl
   expect(sent[0].messages[0].quoteToken).toBe('q-1')
   expect(sent[1].messages[0].quoteToken).toBeUndefined()
   expect(sent[1].messages[0].text).toBe(sent[0].messages[0].text)
+})
+
+describe('several DM users', () => {
+  const second = `U${'d'.repeat(32)}`
+  const outsider = `U${'e'.repeat(32)}`
+  const enableTwo = () => {
+    enableFreeForm()
+    process.env.LINE_ALLOWED_USER_ID = `${userId}, ${second}`
+  }
+
+  test('every listed user gets an answer; others are ignored', async () => {
+    enableTwo()
+    await send([dm('first question', userId), dm('second question', second), dm('outsider question', outsider)])
+    await settle()
+    expect(answerMock.mock.calls.map(c => c[0])).toEqual(['first question', 'second question'])
+  })
+
+  test('the typing indicator goes to the sender', async () => {
+    enableTwo()
+    await send([dm('hi', second)])
+    await settle()
+    expect(JSON.parse((loadingCalls()[0][1] as RequestInit).body as string).chatId).toBe(second)
+  })
+
+  test('each user has their own memory', async () => {
+    enableTwo()
+    answerMock.mockResolvedValueOnce(freeFormResult('A1'))
+    await send([dm('mine', userId)])
+    await settle()
+    await send([dm('theirs', second)])
+    await settle()
+    expect(answerMock.mock.calls[1][1].history).toEqual([])
+  })
+
+  test('the ranking command works for a listed user', async () => {
+    enableTwo()
+    await send([dm('ranking BS U17', second)])
+    await settle()
+    expect(replies()[0].messages[0].text).toContain('U17 Fixture')
+  })
 })

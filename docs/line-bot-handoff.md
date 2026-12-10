@@ -36,7 +36,7 @@ snapshot so the full Jest run exits 0.
 - It checks the `x-line-signature` HMAC, caps the body at 256 KiB while reading
   it, and parses the payload with zod.
 - `LINE_PILOT_MODE`:
-  - `dm` replies only to `LINE_ALLOWED_USER_ID` in 1:1 chats.
+  - `dm` replies only to the users in `LINE_ALLOWED_USER_ID` (comma-separated) in 1:1 chats.
   - `group` replies only in `LINE_ALLOWED_GROUP_ID`.
   - Any other value means no replies.
   - **If it is unset, the webhook behaves as `group`.**

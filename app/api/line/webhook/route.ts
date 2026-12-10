@@ -23,6 +23,8 @@ const GROUP_ID = /^C[0-9a-f]{32}$/
 const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
 const LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start'
 const FREE_FORM = /^!bat[ \t]+(\S[\s\S]*)$/i
+/** Text already addressed to the bot. In a DM everything is, so the prefix is optional there. */
+const HAS_PREFIX = /^!bat(?![^\s])/i
 const QUESTION_MAX_CHARS = 500
 const MAX_IN_FLIGHT = 2
 const TOO_LONG = 'Please keep questions under 500 characters.'
@@ -191,8 +193,10 @@ export async function POST(request: Request): Promise<Response> {
   }
   const mode = process.env.LINE_PILOT_MODE ?? 'group'
   const group = mode === 'group' || mode === 'both' ? process.env.LINE_ALLOWED_GROUP_ID || undefined : undefined
-  const user = mode === 'dm' || mode === 'both' ? process.env.LINE_ALLOWED_USER_ID : undefined
-  const dmEnabled = user !== undefined && USER_ID.test(user)
+  // A comma-separated list. One bad entry turns DMs off rather than guessing.
+  const userList = mode === 'dm' || mode === 'both' ? process.env.LINE_ALLOWED_USER_ID?.split(/[ \t]*,[ \t]*/) : undefined
+  const users = new Set(userList?.every(u => USER_ID.test(u)) ? userList : [])
+  const dmEnabled = users.size > 0
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN
   if (!token || (!group && !dmEnabled)) return new Response(null, { status: 200 })
   for (const item of payload.events) {
@@ -200,24 +204,25 @@ export async function POST(request: Request): Promise<Response> {
     if (!parsed.success) continue
     const event = parsed.data
     const source = event.source
-    const isDm = dmEnabled && source?.type === 'user' && source.userId === user &&
+    const sender = source?.userId
+    const isDm = dmEnabled && source?.type === 'user' && sender !== undefined && users.has(sender) &&
       source.groupId === undefined && source.roomId === undefined
     const isGroup = group !== undefined && source?.type === 'group' && source.groupId === group
     if (!(isDm || isGroup) || event.mode !== 'active' || event.type !== 'message' ||
       event.message?.type !== 'text' || !event.replyToken || !event.webhookEventId) continue
-    const text = event.message.text?.trim() ?? ''
+    const raw = event.message.text?.trim() ?? ''
+    const text = isDm && raw && !HAS_PREFIX.test(raw) ? `!bat ${raw}` : raw
     const match = RANK_COMMAND.exec(text)
     if (!match) {
       const question = FREE_FORM.exec(text)?.[1].trim()
       const cfg = question && (isDm || (isGroup && mode === 'both')) ? readLlmConfig() : null
       if (!question || !cfg || !claimEvent(event.webhookEventId)) continue
-      const member = source?.userId
-      const chat: Chat = isDm ? { kind: 'dm', memoryKey: user }
-        : { kind: 'group', memoryKey: member && USER_ID.test(member) ? `${group}:${member}` : undefined,
+      const chat: Chat = isDm ? { kind: 'dm', memoryKey: sender }
+        : { kind: 'group', memoryKey: sender && USER_ID.test(sender) ? `${group}:${sender}` : undefined,
             quoteToken: event.message.quoteToken }
       if (question.length > QUESTION_MAX_CHARS) { await replyToLine(token, event.replyToken, TOO_LONG, chat.quoteToken); continue }
       if (inFlight() >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY, chat.quoteToken); continue }
-      if (isDm) showLoading(token, user as string)
+      if (isDm) showLoading(token, sender as string)
       const replyToken = event.replyToken
       runInBackground(() => answerInBackground(token, replyToken, question, cfg, chat))
       continue
