@@ -31,6 +31,8 @@ CREATE TABLE players (
   linked_key TEXT,
   birth_year INTEGER,
   dob TEXT,
+  profile_club TEXT,
+  profile_club_at TEXT,
   PRIMARY KEY (provider, player_key)
 );
 
@@ -76,6 +78,7 @@ CREATE TABLE match_players (
   club TEXT,
   country TEXT,
   player_id TEXT,
+  club_kind TEXT,
   PRIMARY KEY (match_id, side, position)
 );
 
@@ -188,4 +191,6 @@ ${UPCOMING_BY_LEVEL_SQL}
 - bat_points is BAT's accumulated ranking-points table: points for a finish by level (1-6), age_group ('Open' for MS/WS/MD/WD/XD with no age; U19, U17, U15, U13, U11, U9) and round ('Winner', 'RunnerUp', 'SF', 'QF', 'R16', 'R32', 'R64', 'R128', 'R256'). Points are the same for every discipline in an age group (BS U15 and GD U15 share a row). E.g. the BS U15 Level 2 winner (params: 2, 'U15', 'Winner'):
 ${POINTS_SQL}
 - Only finished matches (a winner, walkover or retirement) are stored, and the database is rebuilt at most hourly while tournaments are in play. For matches not played yet ("who does X play next", today's order of play) or played in the last hour, use the live_schedule tool; its players carry the same player_key, so look up past meetings here with it.
+- players.club is the name the player entered under most often (any kind); players.profile_club is the club (สโมสร) on their BAT profile now (profile_club_at = when checked, NULL = not checked yet). "ทีม", "สังกัด", "สโมสร", team and club mean profile_club; for a fresh value use the player_club tool.
+- match_players.club is the affiliation the player entered that tournament under; club_kind is country, province, school, university or club (club = an entry name, not necessarily their club). Latest school: filter club_kind = 'school', newest date first.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

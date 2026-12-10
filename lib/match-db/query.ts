@@ -26,6 +26,8 @@ export interface SchemaTable { name: string; type: 'table' | 'view'; rows: numbe
 export interface SchemaDescription { builtAt: string; sourceVersion: string; tables: SchemaTable[]; notes: string }
 export interface PlayerHit {
   provider: string; playerKey: string; name: string; club: string | null; country: string | null; birthYear: number | null; matches: number
+  /** The club (สโมสร) on the BAT profile when checked; null when not checked or none. */
+  profileClub: string | null
   /** Set when the player was found through a nickname: "ren → รวิณ". */
   nickname?: string
 }
@@ -138,6 +140,7 @@ export class MatchDbReader {
     const byNickname = nicknames.map(() => `lower(p.display_name) LIKE ? ESCAPE '\\'`).join(' OR ') || '0'
     const hits = this.handle().prepare(`
       SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country, p.birth_year AS birthYear,
+        p.profile_club AS profileClub,
         (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches,
         (${byNickname}) AS viaNickname
       FROM players p

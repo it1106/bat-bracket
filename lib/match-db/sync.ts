@@ -9,6 +9,7 @@ import { readBatBirthYears } from '@/lib/bat-player-cache'
 import { readKnownDobs } from '@/lib/bwf-player-dob-cache'
 import { getLevelOverrides } from '@/lib/tournament-level-overrides'
 import { readUpcomingEvents } from '@/lib/upcoming/refresh'
+import { readClubCache } from '@/lib/current-club/cache'
 import * as build from './build'
 import { bangkokToday, type MatchDbInputs } from './build'
 import { matchDbPath, MATCH_DB_SCHEMA_VERSION } from './schema'
@@ -18,7 +19,7 @@ export type SyncResult =
   | { status: 'unchanged' }
   | { status: 'failed'; error: string }
 
-type Extras = Pick<MatchDbInputs, 'levels' | 'links' | 'batBirthYears' | 'bwfDobs' | 'upcoming'>
+type Extras = Pick<MatchDbInputs, 'levels' | 'links' | 'batBirthYears' | 'bwfDobs' | 'upcoming' | 'profileClubs'>
 
 const STALE_TMP_MS = 3600_000
 
@@ -41,7 +42,7 @@ async function defaultExtras(byProvider: MatchDbInputs['byProvider']): Promise<E
     const level = id ? (await readMeta(id).catch(() => null))?.level ?? overrides.get(id.toUpperCase()) ?? null : null
     upcoming.push({ ...e, level })
   }
-  return { levels, links, batBirthYears, bwfDobs, upcoming }
+  return { levels, links, batBirthYears, bwfDobs, upcoming, profileClubs: readClubCache() }
 }
 
 function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras): string {
@@ -65,6 +66,8 @@ function sourceVersion(byProvider: MatchDbInputs['byProvider'], extras: Extras):
   // The upcoming list changes without any match changing, and only the
   // events still ahead matter, so hash them with today's date.
   h.update(JSON.stringify([bangkokToday(), extras.upcoming ?? []]))
+  // A club fetched from a profile changes no match, so hash the clubs too.
+  h.update(JSON.stringify(sorted(extras.profileClubs).map(([k, e]) => [k, (e as { club: string | null }).club])))
   h.update(JSON.stringify([...extras.links].sort((a, b) => (a.batSlug + a.bwfSlug).localeCompare(b.batSlug + b.bwfSlug))))
   return h.digest('hex')
 }
