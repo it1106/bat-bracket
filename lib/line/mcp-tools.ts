@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import type { ChatCompletionTool } from 'openai/resources/chat/completions'
+import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions'
 import { createBatmatchDbServer, serverDbPath } from '@/mcp/batmatch-db/server'
 import { MatchDbReader } from '@/lib/match-db/query'
 
@@ -10,7 +10,7 @@ const TOOL_TIMEOUT_MS = 10_000
 const TRUNCATED = '…[truncated]'
 
 export type ToolBridge = {
-  tools: ChatCompletionTool[]
+  tools: ChatCompletionFunctionTool[]
   /** Runs one tool. Never throws: failures come back as "Error: …" text for the model. */
   call(name: string, rawArgs: string): Promise<string>
   close(): Promise<void>
@@ -33,7 +33,7 @@ export async function openBatmatchTools(opts: { dbFile?: string; rankingDir?: st
   let listed
   try { listed = await client.listTools(undefined, { timeout: TOOL_TIMEOUT_MS }) } catch (err) { await close(); throw err }
   const names = new Set(listed.tools.map(t => t.name))
-  const tools: ChatCompletionTool[] = listed.tools.map(t => ({
+  const tools: ChatCompletionFunctionTool[] = listed.tools.map(t => ({
     type: 'function',
     function: { name: t.name, description: t.description ?? '', parameters: t.inputSchema as Record<string, unknown> },
   }))
