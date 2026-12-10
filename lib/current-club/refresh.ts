@@ -80,3 +80,54 @@ async function doRefresh(key: string, cached: ClubEntry | undefined, file: strin
   try { writeClubEntry(key, entry, file) } catch (err) { return fail(err) }
   return { status: 'fetched', entry }
 }
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+
+/** One slice of the monthly sweep: BAT players with a match in the last 12
+ *  months whose club was never checked or is over 30 days old, never-checked
+ *  first, then oldest. One at a time; three failures in a row end the slice. */
+export async function sweepCurrentClubs(opts: {
+  now?: Date
+  limit?: number
+  gapMs?: number
+  file?: string
+  db?: Database.Database
+  refresh?: typeof refreshCurrentClub
+} = {}): Promise<{ refreshed: number; failed: number; changed: boolean }> {
+  const now = opts.now ?? new Date()
+  const file = opts.file ?? currentClubFile()
+  const limit = opts.limit ?? 6
+  const gapMs = opts.gapMs ?? 1000
+  const refresh = opts.refresh ?? refreshCurrentClub
+  const since = new Date(now.getTime() - 365 * 86_400_000).toISOString().slice(0, 10)
+
+  let keys: string[]
+  const db = opts.db ?? openDb()
+  try {
+    keys = (db.prepare(`
+      SELECT DISTINCT mp.player_key AS k FROM match_players mp JOIN matches m ON m.id = mp.match_id
+      WHERE mp.provider = 'bat' AND m.date >= ?`).all(since) as Array<{ k: string }>).map(r => r.k)
+  } finally {
+    if (!opts.db) db.close()
+  }
+
+  const cache = readClubCache(file)
+  const age = (k: string) => (cache[k] ? now.getTime() - Date.parse(cache[k].fetchedAt) : Infinity)
+  const due = keys.filter(k => age(k) >= SWEEP_MAX_AGE_MS).sort((a, b) => age(b) - age(a)).slice(0, limit)
+
+  let refreshed = 0, failed = 0, failStreak = 0, changed = false
+  for (let i = 0; i < due.length; i++) {
+    const key = due[i]
+    if (i > 0 && gapMs > 0) await sleep(gapMs)
+    const r = await refresh(key, { now, file, db: opts.db, maxAgeMs: SWEEP_MAX_AGE_MS })
+    if (r.status === 'fetched' || r.status === 'cached') {
+      refreshed++
+      failStreak = 0
+      if (r.entry.club !== (cache[key]?.club ?? null)) changed = true
+    } else if (r.status === 'failed') {
+      failed++
+      if (++failStreak >= 3) break
+    }
+  }
+  return { refreshed, failed, changed }
+}
