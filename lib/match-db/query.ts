@@ -142,6 +142,13 @@ export class MatchDbReader {
   /** Players whose name contains `text`, or the full name of a nickname
    *  (`aliases`, the site's search aliases) that `text` calls up. Nickname
    *  hits come first. */
+  /** A BAT player's recorded club moves, newest first. */
+  clubChanges(key: string): Array<{ fromClub: string | null; toClub: string | null; noticedAt: string; previousCheckAt: string }> {
+    return this.handle().prepare(`
+      SELECT from_club AS fromClub, to_club AS toClub, noticed_at AS noticedAt, previous_check_at AS previousCheckAt
+      FROM club_changes WHERE player_key = ? ORDER BY noticed_at DESC`).all(key) as Array<{ fromClub: string | null; toClub: string | null; noticedAt: string; previousCheckAt: string }>
+  }
+
   /** The player with exactly this key, as findPlayer would return it. */
   playerByKey(provider: string, key: string): PlayerHit | null {
     const row = this.handle().prepare(`

@@ -1,5 +1,12 @@
 jest.mock('../lib/current-club/refresh', () => ({ refreshCurrentClub: jest.fn(), ASK_MAX_AGE_MS: 7 * 86_400_000 }))
 jest.mock('../lib/current-club/cache', () => ({ readClubCache: jest.fn(() => ({})) }))
+jest.mock('../lib/current-club/changes', () => ({
+  clubChangesFile: () => 'f',
+  readClubChanges: () => [
+    { playerKey: 'p', fromClub: 'ซาตี๋', toClub: 'บ้านทองหยอด', noticedAt: '2026-12-11T00:00:00.000Z', previousCheckAt: '2026-11-27T00:00:00.000Z' },
+    { playerKey: 'other', fromClub: 'A', toClub: 'B', noticedAt: '2026-12-10T00:00:00.000Z', previousCheckAt: '2026-11-01T00:00:00.000Z' },
+  ],
+}))
 jest.mock('../lib/rate-limit', () => ({ allowUpstream: jest.fn(() => true), tooManyRequests: () => new Response(null, { status: 429 }) }))
 
 import { refreshCurrentClub } from '@/lib/current-club/refresh'
@@ -23,7 +30,7 @@ test('200 with a fetched club', async () => {
   refresh.mockResolvedValue({ status: 'fetched', entry: entry('บ้านทองหยอด', '2026-12-11T00:00:00.000Z') })
   const res = await GET(req('?slug=abc'))
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ club: 'บ้านทองหยอด', checkedAt: '2026-12-11T00:00:00.000Z', source: 'fetched' })
+  expect(await res.json()).toEqual({ club: 'บ้านทองหยอด', checkedAt: '2026-12-11T00:00:00.000Z', source: 'fetched', changes: [] })
   expect(refresh.mock.calls[0][0]).toBe('abc')
 })
 
@@ -53,4 +60,10 @@ test('502 carries the stale club', async () => {
   const res = await GET(req('?slug=abc'))
   expect(res.status).toBe(502)
   expect(await res.json()).toEqual({ error: 'HTTP 503', club: 'แบดมินตันซาตี๋', checkedAt: '2026-11-01T00:00:00.000Z' })
+})
+
+test("the player's club moves come back with the club, newest first", async () => {
+  ;(readClubCache as jest.Mock).mockReturnValue({ p: { club: 'บ้านทองหยอด', profileUrl: '/x', fetchedAt: new Date().toISOString() } })
+  const body = await (await GET(new Request('http://localhost/api/players/current-club?slug=p'))).json()
+  expect(body.changes).toEqual([{ fromClub: 'ซาตี๋', toClub: 'บ้านทองหยอด', noticedAt: '2026-12-11T00:00:00.000Z', previousCheckAt: '2026-11-27T00:00:00.000Z' }])
 })

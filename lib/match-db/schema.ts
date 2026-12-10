@@ -2,7 +2,7 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 5
+export const MATCH_DB_SCHEMA_VERSION = 6
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
@@ -122,6 +122,15 @@ JOIN matches m ON m.id = mp.match_id
 LEFT JOIN tournaments t ON t.id = m.tournament_id
 LEFT JOIN players pl ON pl.provider = mp.provider AND pl.player_key = mp.player_key;
 
+CREATE TABLE club_changes (
+  player_key TEXT NOT NULL,
+  from_club TEXT,
+  to_club TEXT,
+  noticed_at TEXT NOT NULL,
+  previous_check_at TEXT NOT NULL
+);
+CREATE INDEX club_changes_player ON club_changes (player_key);
+
 CREATE TABLE upcoming_tournaments (
   name TEXT NOT NULL,
   start_date TEXT NOT NULL,
@@ -192,5 +201,6 @@ ${UPCOMING_BY_LEVEL_SQL}
 ${POINTS_SQL}
 - Only finished matches (a winner, walkover or retirement) are stored, and the database is rebuilt at most hourly while tournaments are in play. For matches not played yet ("who does X play next", today's order of play) or played in the last hour, use the live_schedule tool; its players carry the same player_key, so look up past meetings here with it.
 - players.club is the name the player entered under most often (any kind); players.profile_club is the club (สโมสร) on their BAT profile now (profile_club_at = when checked, NULL = not checked yet). "ทีม", "สังกัด", "สโมสร", team and club mean profile_club; for a fresh value use the player_club tool.
+- club_changes records BAT players seen to move club (profile club): from_club → to_club (NULL = no club listed), noticed_at = when we saw the new club, previous_check_at = when the old one was last seen, so the move happened between the two (ISO times). It only holds moves since BatMatch began checking profiles (December 2026), at most 14 days apart. Join players ON players.provider = 'bat' AND players.player_key = club_changes.player_key for names. Recent moves: SELECT pl.display_name, c.from_club, c.to_club, c.noticed_at FROM club_changes c JOIN players pl ON pl.provider = 'bat' AND pl.player_key = c.player_key WHERE c.noticed_at >= ? ORDER BY c.noticed_at DESC
 - match_players.club is the affiliation the player entered that tournament under; club_kind is country, province, school, university or club (club = an entry name, not necessarily their club). Latest school: filter club_kind = 'school', newest date first.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

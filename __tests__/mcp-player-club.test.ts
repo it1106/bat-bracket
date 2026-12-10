@@ -104,3 +104,14 @@ test('candidates are checked in parallel and a slow check gives up in time', asy
     expect(r.players[0].affiliations.length).toBeGreaterThan(0)
   } finally { jest.useRealTimers() }
 })
+
+test('club moves from the app are passed through', async () => {
+  const moves = [{ fromClub: 'ซาตี๋', toClub: 'บ้านทองหยอด', noticedAt: '2026-12-11T00:00:00.000Z', previousCheckAt: '2026-11-27T00:00:00.000Z' }]
+  const r = await playerClub(reader, { player: KEY, appUrl: 'http://app', fetchImpl: app({ club: 'บ้านทองหยอด', checkedAt: 'x', changes: moves }) as never, now })
+  expect(r.players[0].changes).toEqual(moves)
+})
+
+test('without the app, club moves come from the match DB', async () => {
+  const r = await playerClub(reader, { player: KEY, appUrl: null, now })
+  expect(r.players[0].changes).toEqual([])
+})

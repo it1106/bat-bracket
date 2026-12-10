@@ -4,6 +4,7 @@ import { nameToSlug, stripSeed, normalizeRound, isResolvedMatch } from '../playe
 import { SCHEMA_SQL, MATCH_DB_SCHEMA_VERSION } from './schema'
 import { classifyAffiliation } from '../current-club/affiliation-kind'
 import type { ClubEntry } from '../current-club/cache'
+import type { ClubChange } from '../current-club/changes'
 import { AGE_GROUPS, POINTS_ROUNDS, pointsFor } from '../points/bat-points'
 import type { BatEvent } from '../upcoming/bat-events'
 
@@ -23,6 +24,7 @@ export interface MatchDbInputs {
   upcoming?: Array<BatEvent & { level: number | null }>
   /** match-DB player key -> the club on their BAT profile (lib/current-club). */
   profileClubs?: Record<string, ClubEntry>
+  clubChanges?: ClubChange[]
   /** ISO date; events that ended before it are left out. Default: today in Asia/Bangkok. */
   today?: string
   sourceVersion: string
@@ -190,6 +192,8 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
           dob = coalesce(dob, (SELECT o.dob FROM players o WHERE o.provider <> players.provider AND o.player_key = players.linked_key
             AND (players.birth_year IS NULL OR substr(o.dob, 1, 4) = CAST(players.birth_year AS TEXT))))
         WHERE linked_key IS NOT NULL AND (birth_year IS NULL OR dob IS NULL)`)
+      const insChange = db.prepare('INSERT INTO club_changes (player_key, from_club, to_club, noticed_at, previous_check_at) VALUES (?, ?, ?, ?, ?)')
+      for (const c of inputs.clubChanges ?? []) insChange.run(c.playerKey, c.fromClub, c.toClub, c.noticedAt, c.previousCheckAt)
       const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url)
         VALUES (?, ?, ?, ?, ?, ?, ?)`)
       const today = inputs.today ?? bangkokToday()

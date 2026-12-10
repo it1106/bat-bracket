@@ -5,6 +5,7 @@ import { batDownSince } from '@/lib/bat-outages'
 import { matchDbPath } from '@/lib/match-db/schema'
 import { type ClubEntry, currentClubFile, readClubCache, writeClubEntry } from './cache'
 import { fetchProfileClub } from './fetch'
+import { appendClubChange, clubChangesFile } from './changes'
 
 /** A question serves a cached club up to a week old. */
 export const ASK_MAX_AGE_MS = 7 * 86_400_000
@@ -95,6 +96,12 @@ async function doRefresh(key: string, cached: ClubEntry | undefined, file: strin
   }
   const entry: ClubEntry = { club: result.club, profileUrl: result.profileUrl, fetchedAt: now.toISOString() }
   try { writeClubEntry(key, entry, file) } catch (err) { return fail(err) }
+  if (cached && cached.club !== entry.club) {
+    const change = { playerKey: key, fromClub: cached.club, toClub: entry.club, noticedAt: entry.fetchedAt, previousCheckAt: cached.fetchedAt }
+    try { appendClubChange(change, clubChangesFile(file)) } catch (err) {
+      console.warn(`[current-club] change log write failed: ${err instanceof Error ? err.message : 'unknown'}`)
+    }
+  }
   return { status: 'fetched', entry }
 }
 

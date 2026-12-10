@@ -10,23 +10,26 @@ export type PlayerClub = {
   profileClub: string | null
   checkedAt: string | null
   affiliations: Affiliation[]
+  /** Profile-club moves we noticed, newest first: the move happened between previousCheckAt and noticedAt. */
+  changes: ClubMove[]
   note?: string
 }
+export type ClubMove = { fromClub: string | null; toClub: string | null; noticedAt: string; previousCheckAt: string }
 
 const MAX_CLUB_NAMES = 3
 /** Under the LINE bot's 10 s tool limit; lookups run in parallel. */
 const LOOKUP_TIMEOUT_MS = 7_000
 
 async function profileClubViaApp(appUrl: string | null, key: string, fetchImpl: typeof fetch):
-  Promise<{ club: string | null; checkedAt: string | null; note?: string }> {
+  Promise<{ club: string | null; checkedAt: string | null; changes?: ClubMove[]; note?: string }> {
   if (!appUrl) return { club: null, checkedAt: null, note: 'profile not checked: fetching disabled' }
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(new Error(`timed out after ${LOOKUP_TIMEOUT_MS / 1000} s`)), LOOKUP_TIMEOUT_MS)
   try {
     const res = await fetchImpl(`${appUrl.replace(/\/$/, '')}/api/players/current-club?slug=${encodeURIComponent(key)}`,
       { signal: ac.signal })
-    const body = await res.json().catch(() => ({})) as { club?: string | null; checkedAt?: string; error?: string }
-    if (res.ok) return { club: body.club ?? null, checkedAt: body.checkedAt ?? null }
+    const body = await res.json().catch(() => ({})) as { club?: string | null; checkedAt?: string; error?: string; changes?: ClubMove[] }
+    if (res.ok) return { club: body.club ?? null, checkedAt: body.checkedAt ?? null, ...(body.changes && { changes: body.changes }) }
     return {
       club: body.club ?? null, checkedAt: body.checkedAt ?? null,
       note: `profile not checked now (app returned ${res.status}${body.error ? `: ${body.error}` : ''})${body.club !== undefined ? '; club is from the last check' : ''}`,
@@ -72,6 +75,7 @@ export async function playerClub(reader: MatchDbReader, opts: {
     return {
       name: h.name, playerKey: h.playerKey, profileClub: profile.club, checkedAt: profile.checkedAt,
       affiliations: byKind(reader.affiliations(h.playerKey, since)),
+      changes: profile.changes ?? reader.clubChanges(h.playerKey),
       ...(profile.note && { note: profile.note }),
     }
   }))

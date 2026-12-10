@@ -157,7 +157,9 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
       + 'A club-kind affiliation is only a name they entered under (ลงในนาม), never their สโมสร. For a question about one kind '
       + '(which school, which province), answer from that kind\'s entry. profileClub null with checkedAt and no note: their BAT '
       + 'profile lists no club. profileClub null with a note: the profile could not be checked now. Either way never present an '
-      + 'entry name as their club. Several players can match a name: list them.',
+      + 'entry name as their club. changes lists club moves we noticed (from → to, between previousCheckAt and noticedAt); '
+      + 'only moves since BatMatch began checking profiles in December 2026 are known. For moves across players, query club_changes. '
+      + 'Several players can match a name: list them.',
     inputSchema: {
       player: z.string().min(1).describe('Part of a player name (Thai), a nickname the site knows, or a playerKey'),
     },
