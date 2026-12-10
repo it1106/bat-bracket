@@ -588,3 +588,22 @@ test('a join outside a group, or with a malformed ID, logs nothing', async () =>
   await send([join({ type: 'room', roomId: `R${'e'.repeat(32)}` }), join({ type: 'group', groupId: 'C\nforged' })])
   expect(info).not.toHaveBeenCalled()
 })
+
+test('a group answer is resent without the quote if LINE rejects the quoted reply', async () => {
+  enableBoth()
+  jest.spyOn(console, 'warn').mockImplementation(() => {})
+  let first = true
+  reply.mockImplementation(async (url) => {
+    if (url === 'https://api.line.me/v2/bot/message/reply' && first) { first = false; return new Response('{}', { status: 400 }) }
+    return new Response('{}')
+  })
+  try {
+    await send([gm('!bat hi')])
+    await settle()
+  } finally { reply.mockImplementation(async () => new Response('{}')) }
+  const sent = replies()
+  expect(sent).toHaveLength(2)
+  expect(sent[0].messages[0].quoteToken).toBe('q-1')
+  expect(sent[1].messages[0].quoteToken).toBeUndefined()
+  expect(sent[1].messages[0].text).toBe(sent[0].messages[0].text)
+})

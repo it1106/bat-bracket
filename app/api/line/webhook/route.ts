@@ -123,6 +123,8 @@ async function replyToLine(token: string, replyToken: string, text: string, quot
     })
     void response.body?.cancel().catch(() => {})
     if (!response.ok) console.warn('[line-webhook] LINE reply rejected', response.status)
+    // A rejected request leaves the reply token unused: resend without the quote.
+    if (response.status === 400 && quoteToken) await replyToLine(token, replyToken, text)
   } catch {
     console.warn('[line-webhook] LINE reply request failed')
   }
