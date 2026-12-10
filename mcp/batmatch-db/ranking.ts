@@ -296,18 +296,24 @@ async function playerDetail(opts: RankingOptions, loc: Located): Promise<{ detai
  *  points less what its detail says will drop by then. `known` is false when
  *  no detail is cached (then its points are carried unchanged). */
 async function projectEntry(provider: Provider, e: RankingEntry, key: string, fromDay: string, onDay: string,
-  override?: { member: RankingPlayer; detail: RankingPlayerDetail }): Promise<{ points: number; known: boolean }> {
+  override?: { member: RankingPlayer; detail: RankingPlayerDetail }): Promise<{ points: number; tournaments: number; known: boolean }> {
   const members = membersOf(e)
   const lead = override?.member ?? members[0]
   const partner = members.find((m) => m !== lead)?.name
   const detail = override?.detail ?? await cachedDetail(provider, lead)
-  if (!detail) return { points: e.points, known: false }
+  if (!detail) return { points: e.points, tournaments: e.tournaments, known: false }
   const cs = contributionsFor(detail, key, partner)
-  if (cs.length === 0) return { points: e.points, known: false }
-  return { points: round(Math.max(0, e.points - (totalOn(cs, fromDay) - totalOn(cs, onDay)))), known: true }
+  if (cs.length === 0) return { points: e.points, tournaments: e.tournaments, known: false }
+  // Tournaments in the window: today's count less the listed results that
+  // leave it by then (counted in the top 10 or not).
+  const leaving = cs.filter((c) => alive(c, fromDay) && !alive(c, onDay)).length
+  return {
+    points: round(Math.max(0, e.points - (totalOn(cs, fromDay) - totalOn(cs, onDay)))),
+    tournaments: Math.max(0, e.tournaments - leaving), known: true,
+  }
 }
 
-interface Projected { entry: RankingEntry; points: number; known: boolean; eligibility: Eligibility; birthYears: Array<number | null> }
+interface Projected { entry: RankingEntry; points: number; tournaments: number; known: boolean; eligibility: Eligibility; birthYears: Array<number | null> }
 
 /** The board on `onDay`: entries still eligible that year (or of unknown
  *  age), by projected points; and those who will have aged out. */
@@ -368,7 +374,7 @@ export async function getRanking(opts: RankingOptions): Promise<unknown> {
           ...base, asOf, projectedWithDetail: ranked.filter((p) => p.known).length + agedOut.filter((p) => p.known).length,
           agedOutCount: agedOut.length, birthYearUnknown: ranked.filter((p) => p.eligibility === 'unknown').length,
           entries: ranked.slice(0, limit).map((p, i) => ({
-            projectedRank: i + 1, ...boardRow(p.entry), ...born(p), projectedPoints: p.points,
+            projectedRank: i + 1, ...boardRow(p.entry), ...born(p), projectedPoints: p.points, projectedTournaments: p.tournaments,
             ...(p.known ? {} : { projectionKnown: false }), ...(p.eligibility === 'unknown' ? { birthYearUnknown: true } : {}),
           })),
           agedOut: agedOut.filter((p) => p.entry.rank <= limit * 2).map((p) => ({ rank: p.entry.rank, players: entryNames(p.entry), ...born(p), points: p.entry.points })),
@@ -465,10 +471,11 @@ export async function getRanking(opts: RankingOptions): Promise<unknown> {
           const me = ranked[at]
           const neighbour = (p: Projected, i: number) => ({
             projectedRank: i + 1, players: entryNames(p.entry), ...born(p), rankNow: p.entry.rank, pointsNow: p.entry.points,
-            projectedPoints: p.points, ...(p.known ? {} : { projectionKnown: false }), ...(p.eligibility === 'unknown' ? { birthYearUnknown: true } : {}),
+            projectedPoints: p.points, projectedTournaments: p.tournaments,
+            ...(p.known ? {} : { projectionKnown: false }), ...(p.eligibility === 'unknown' ? { birthYearUnknown: true } : {}),
           })
           row.projection = {
-            asOf, ...(me.eligibility === 'unknown' ? { birthYearUnknown: true } : {}), points: me.points, change: round(me.points - loc.entry.points),
+            asOf, ...(me.eligibility === 'unknown' ? { birthYearUnknown: true } : {}), points: me.points, tournaments: me.tournaments, change: round(me.points - loc.entry.points),
             rank: at + 1, rankNow: loc.entry.rank, agedOutAhead: agedOut.filter((p) => p.entry.rank < loc.entry.rank).length,
             competitorsWithDetail: ranked.filter((p) => p.known).length, competitorsTotal: ranked.length,
             around: ranked.slice(Math.max(0, at - 3), at + 4).map((p) => neighbour(p, ranked.indexOf(p))),

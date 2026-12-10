@@ -186,6 +186,8 @@ describe('get_ranking tool', () => {
   test('a board projection reorders by projected points', async () => {
     const r = json(await call({ category: 'BS U15', as_of: '2027-03-31' }))
     expect(r.boards[0].entries.map((e: { projectedRank: number; rank: number }) => [e.projectedRank, e.rank])).toEqual([[1, 1], [2, 3], [3, 2]])
+    // REN: 10 on the board, 3 listed results leave the window by 31 Mar.
+    expect(r.boards[0].entries.map((e: { projectedTournaments: number }) => e.projectedTournaments)).toEqual([10, 10, 7])
   })
 
   test('bad input is a tool error', async () => {
