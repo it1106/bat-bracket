@@ -5,6 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { getRanking } from '@/mcp/batmatch-db/ranking'
+import { inFlight, runInBackground } from '@/lib/line/background'
 import { answerFreeForm, FALLBACK_TEXT } from '@/lib/line/free-form'
 import { createChatCreate, readLlmConfig, type LlmConfig } from '@/lib/line/llm'
 import { openBatmatchTools } from '@/lib/line/mcp-tools'
@@ -24,7 +25,6 @@ const QUESTION_MAX_CHARS = 500
 const MAX_IN_FLIGHT = 2
 const TOO_LONG = 'Please keep questions under 500 characters.'
 const BUSY = 'BatMatch is busy, try again in a minute.'
-const pending = new Set<Promise<void>>()
 const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
 const recentEvents = new Map<string, number>()
 
@@ -126,11 +126,6 @@ async function replyToLine(token: string, replyToken: string, text: string) {
   }
 }
 
-/** Resolves once every background free-form answer started here has settled. */
-export async function __settleLineWorkForTesting(): Promise<void> {
-  while (pending.size) await Promise.allSettled(Array.from(pending))
-}
-
 function showLoading(token: string, chatId: string): void {
   fetch(LOADING_URL, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
@@ -199,11 +194,10 @@ export async function POST(request: Request): Promise<Response> {
       const cfg = mode === 'dm' && question ? readLlmConfig() : null
       if (!question || !cfg || !claimEvent(event.webhookEventId)) continue
       if (question.length > QUESTION_MAX_CHARS) { await replyToLine(token, event.replyToken, TOO_LONG); continue }
-      if (pending.size >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY); continue }
+      if (inFlight() >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY); continue }
       showLoading(token, user as string)
-      const job: Promise<void> = answerInBackground(token, event.replyToken, question, cfg)
-        .catch(() => {}).finally(() => { pending.delete(job) })
-      pending.add(job)
+      const replyToken = event.replyToken
+      runInBackground(() => answerInBackground(token, replyToken, question, cfg))
       continue
     }
     const category = match[1].toUpperCase().replace(/[ \t]+/g, ' ')

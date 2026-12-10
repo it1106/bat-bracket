@@ -2,7 +2,8 @@ import { createHmac } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { POST, __settleLineWorkForTesting } from '@/app/api/line/webhook/route'
+import { POST } from '@/app/api/line/webhook/route'
+import { __settleLineWorkForTesting } from '@/lib/line/background'
 import { answerFreeForm, type FreeFormResult } from '@/lib/line/free-form'
 import { openBatmatchTools } from '@/lib/line/mcp-tools'
 
@@ -379,4 +380,11 @@ test('logs metadata only', async () => {
   expect(logged).toEqual(expect.objectContaining({ model: 'fixture/model', rounds: 2, tools: ['find_player'], outcome: 'answered' }))
   expect(JSON.stringify(info.mock.calls)).not.toContain('secret-question-text')
   expect(JSON.stringify(info.mock.calls)).not.toContain('Warin won')
+})
+
+test('route module exports only fields Next.js accepts', async () => {
+  const route = await import('@/app/api/line/webhook/route')
+  const allowed = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'DELETE', 'PATCH', 'config', 'generateStaticParams',
+    'revalidate', 'dynamic', 'dynamicParams', 'fetchCache', 'preferredRegion', 'runtime', 'maxDuration']
+  expect(Object.keys(route).filter(k => !allowed.includes(k) && k !== 'default' && k !== '__esModule')).toEqual([])
 })
