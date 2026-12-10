@@ -5,6 +5,9 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { getRanking } from '@/mcp/batmatch-db/ranking'
+import { answerFreeForm, FALLBACK_TEXT } from '@/lib/line/free-form'
+import { createChatCreate, readLlmConfig, type LlmConfig } from '@/lib/line/llm'
+import { openBatmatchTools } from '@/lib/line/mcp-tools'
 
 export const runtime = 'nodejs'
 
@@ -15,6 +18,13 @@ const RANK_LIMIT = 5
 const RANK_COMMAND = /^!bat[ \t]+ranking[ \t]+((?:BS|GS|BD|GD|XD)[ \t]+U[1-9]\d?|MS|WS|MD|WD|XD)$/i
 const USER_ID = /^U[0-9a-f]{32}$/
 const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
+const LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start'
+const FREE_FORM = /^!bat[ \t]+(\S[\s\S]*)$/i
+const QUESTION_MAX_CHARS = 500
+const MAX_IN_FLIGHT = 2
+const TOO_LONG = 'Please keep questions under 500 characters.'
+const BUSY = 'BatMatch is busy, try again in a minute.'
+const pending = new Set<Promise<void>>()
 const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
 const recentEvents = new Map<string, number>()
 
@@ -116,6 +126,39 @@ async function replyToLine(token: string, replyToken: string, text: string) {
   }
 }
 
+/** Resolves once every background free-form answer started here has settled. */
+export async function __settleLineWorkForTesting(): Promise<void> {
+  while (pending.size) await Promise.allSettled(Array.from(pending))
+}
+
+function showLoading(token: string, chatId: string): void {
+  fetch(LOADING_URL, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ chatId, loadingSeconds: 60 }),
+  }).then(r => { void r.body?.cancel().catch(() => {}) }, () => {})
+}
+
+/** Answers one question after the webhook has returned. Logs metadata only. */
+async function answerInBackground(token: string, replyToken: string, question: string, cfg: LlmConfig): Promise<void> {
+  const started = Date.now()
+  let text = FALLBACK_TEXT
+  let log: Record<string, unknown> = { model: cfg.model, rounds: 0, tools: [], promptTokens: 0, completionTokens: 0, outcome: 'error' }
+  try {
+    const tools = await openBatmatchTools()
+    try {
+      const result = await answerFreeForm(question, { create: createChatCreate(cfg), model: cfg.model, tools })
+      text = result.text
+      log = { model: cfg.model, rounds: result.rounds, tools: result.tools,
+        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome }
+    } finally {
+      await tools.close()
+    }
+  } catch { /* tools failed to open: reply with the fallback */ }
+  await replyToLine(token, replyToken, text)
+  console.info('[line-freeform]', JSON.stringify({ ...log, ms: Date.now() - started }))
+}
+
 export async function POST(request: Request): Promise<Response> {
   const secret = process.env.LINE_CHANNEL_SECRET
   if (!secret) return new Response(null, { status: 503 })
@@ -149,14 +192,26 @@ export async function POST(request: Request): Promise<Response> {
       : mode === 'group' && source?.type === 'group' && source.groupId === group
     if (!allowed || event.mode !== 'active' || event.type !== 'message' ||
       event.message?.type !== 'text' || !event.replyToken || !event.webhookEventId) continue
-    const match = RANK_COMMAND.exec(event.message.text?.trim() ?? '')
-    if (!match) continue
+    const text = event.message.text?.trim() ?? ''
+    const match = RANK_COMMAND.exec(text)
+    if (!match) {
+      const question = FREE_FORM.exec(text)?.[1].trim()
+      const cfg = mode === 'dm' && question ? readLlmConfig() : null
+      if (!question || !cfg || !claimEvent(event.webhookEventId)) continue
+      if (question.length > QUESTION_MAX_CHARS) { await replyToLine(token, event.replyToken, TOO_LONG); continue }
+      if (pending.size >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY); continue }
+      showLoading(token, user as string)
+      const job: Promise<void> = answerInBackground(token, event.replyToken, question, cfg)
+        .catch(() => {}).finally(() => { pending.delete(job) })
+      pending.add(job)
+      continue
+    }
     const category = match[1].toUpperCase().replace(/[ \t]+/g, ' ')
     if (mode === 'group' && category !== 'BS U15') continue
     if (!claimEvent(event.webhookEventId)) continue
 
-    const text = await rankingReply(category).catch(() => UNAVAILABLE)
-    await replyToLine(token, event.replyToken, text)
+    const reply = await rankingReply(category).catch(() => UNAVAILABLE)
+    await replyToLine(token, event.replyToken, reply)
   }
   return new Response(null, { status: 200 })
 }
