@@ -102,6 +102,9 @@ export interface Contribution {
   credit: number
   /** First publication without it; null when the week is unreadable. */
   dropsOn: string | null
+  /** False for a result the provider lists as counting toward no ranking: it
+   *  is outside the best 10 today but moves in when a counted result drops. */
+  listedAsCounting: boolean
 }
 
 function targets(row: RankingPlayerTournament): Array<{ eventName: string; credit: number }> {
@@ -114,19 +117,26 @@ function targets(row: RankingPlayerTournament): Array<{ eventName: string; credi
 
 /** The rows of a player's detail that count toward one ranking category —
  *  and, for doubles, toward one pairing (`partner`) — one per tournament,
- *  keeping the best credit. */
+ *  keeping the best credit.
+ *
+ *  The provider marks only the results a ranking uses today (the best 10).
+ *  A result outside them carries no marker ("not counting toward any
+ *  ranking") yet still moves in when a counted one drops, so an unmarked row
+ *  played in this very category counts as a reserve at its full points. */
 export function contributionsFor(detail: RankingPlayerDetail, key: string, partner?: string): Contribution[] {
   const byTournament = new Map<string, Contribution>()
   for (const row of detail.tournaments) {
     if (partner && row.doublesPartner && !samePartner(row.doublesPartner, partner)) continue
-    for (const t of targets(row)) {
+    const marked = targets(row)
+    const reserve = marked.length === 0 && categoryKey(row.sourceEvent) === key
+    for (const t of reserve ? [{ eventName: row.sourceEvent, credit: row.points }] : marked) {
       if (categoryKey(t.eventName) !== key) continue
       const id = row.tournamentId ? `id:${row.tournamentId.toUpperCase()}` : `${weekSortKey(row.week)}::${row.tournamentName.trim()}`
       const cur = byTournament.get(id)
       if (cur && cur.credit >= t.credit) continue
       byTournament.set(id, {
         tournament: row.tournamentName, tournamentId: row.tournamentId, playedIn: row.sourceEvent,
-        week: row.week, credit: t.credit, dropsOn: dropsOn(row.week),
+        week: row.week, credit: t.credit, dropsOn: dropsOn(row.week), listedAsCounting: !reserve,
       })
     }
   }

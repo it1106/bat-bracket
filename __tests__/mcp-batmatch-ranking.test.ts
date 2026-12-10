@@ -88,6 +88,16 @@ describe('contributions and deductions', () => {
     expect(sched[0].replacedBy).toEqual([{ tournament: 'T 2026-30', playedIn: 'BS U15', credit: 100 }])
   })
 
+  test('an unmarked result played in the category is a reserve that moves in when a counted one drops', () => {
+    // The provider marks only the best 10; the 11th is listed as counting toward nothing.
+    const d = detail([...rows.slice(0, 10), row('2026-30', 100, { countsTowardRankings: [], countsTowardRankingsParsed: [] })])
+    const cs = contributionsFor(d, 'U15|m|s')
+    expect(cs.find((c) => c.week === '2026-30')).toMatchObject({ credit: 100, listedAsCounting: false })
+    expect(deductionSchedule(cs, '2026-12-08', '2026-12-31')[0]).toMatchObject({ change: -900, replacedBy: [expect.objectContaining({ credit: 100 })] })
+    // …but not toward another category.
+    expect(contributionsFor(d, 'U17|m|s')).toEqual([])
+  })
+
   test('doubles keep to the pairing', () => {
     const d = detail([
       row('2026-40', 4000, { sourceEvent: 'BD U15', doublesPartner: 'คู่ เอ [2]', countsTowardRankingsParsed: [{ eventName: 'U15 Boys doubles', credit: 4000 }] }),
