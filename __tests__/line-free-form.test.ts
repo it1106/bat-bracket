@@ -45,7 +45,7 @@ test('direct answer', async () => {
   expect(result.rounds).toBe(1)
   expect(result.text.startsWith('Warin won 12')).toBe(true)
   expect(result.text.endsWith('https://batmatch.app')).toBe(true)
-  expect(bodies[0].max_tokens).toBe(800)
+  expect(bodies[0].max_tokens).toBe(4000)
 })
 
 test('one tool round', async () => {

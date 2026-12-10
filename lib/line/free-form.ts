@@ -5,7 +5,9 @@ import type { ToolBridge } from './mcp-tools'
 export const FALLBACK_TEXT = 'ขออภัย ตอบคำถามนี้ไม่ได้ตอนนี้ / Sorry, I couldn\'t answer that right now. https://batmatch.app'
 export const MAX_ROUNDS = 6
 export const FREE_FORM_TIMEOUT_MS = 45_000
-const MAX_TOKENS = 800
+// Reasoning models count their reasoning against this cap, and SQL with long
+// URL-encoded player keys is long: 800 cut tool-call arguments off mid-string.
+const MAX_TOKENS = 4000
 const REPLY_MAX_CHARS = 1_800
 const MAX_CALLS_PER_ROUND = 4
 const TOO_MANY_CALLS = 'Error: too many tool calls in one step'
