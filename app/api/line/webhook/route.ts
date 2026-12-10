@@ -1,0 +1,155 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import path from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { getRanking } from '@/mcp/batmatch-db/ranking'
+
+export const runtime = 'nodejs'
+
+const MAX_BODY = 256 * 1024
+const MAX_EVENTS = 4096
+const SEEN_MS = 5 * 60_000
+const RANK_LIMIT = 5
+const USER_ID = /^U[0-9a-f]{32}$/
+const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
+const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
+const recentEvents = new Map<string, number>()
+
+const lineEvent = z.object({
+  type: z.string(), mode: z.string().optional(),
+  source: z.object({
+    type: z.string(), groupId: z.string().optional(), userId: z.string().optional(), roomId: z.string().optional(),
+  }).optional(),
+  message: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+  replyToken: z.string().min(1).max(256).optional(),
+  webhookEventId: z.string().min(1).max(128).optional(),
+})
+const envelope = z.object({ events: z.array(z.unknown()) })
+const ranking = z.object({
+  boards: z.array(z.object({
+    publishDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    entries: z.array(z.object({ rank: z.number(), players: z.tuple([z.string().min(1)]), points: z.number() })),
+  })).length(1),
+})
+
+// A small bound is enforced while reading, including chunked requests.
+async function readBody(request: Request): Promise<Buffer | null> {
+  if (Number(request.headers.get('content-length')) > MAX_BODY) return null
+  if (!request.body) return Buffer.alloc(0)
+  const reader = request.body.getReader()
+  try {
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return Buffer.concat(chunks, size)
+      size += value.length
+      if (size > MAX_BODY) {
+        void reader.cancel().catch(() => {})
+        return null
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+function claimEvent(id: string): boolean {
+  const now = Date.now()
+  const entries = recentEvents.entries()
+  for (let cursor = entries.next(); !cursor.done; cursor = entries.next()) {
+    const [key, expires] = cursor.value
+    if (expires > now) break
+    recentEvents.delete(key)
+  }
+  if (recentEvents.has(id) || recentEvents.size >= MAX_EVENTS) return false
+  recentEvents.set(id, now + SEEN_MS)
+  return true
+}
+
+async function rankingReply(): Promise<string> {
+  const client = new Client({ name: 'batmatch-line', version: '1.0.0' })
+  const db = process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
+  const server = new McpServer({ name: 'batmatch-line-ranking', version: '1.0.0' })
+  server.registerTool('get_ranking', { description: 'Read the published BAT BS U15 board.', inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false } }, async () => ({
+    content: [{ type: 'text', text: JSON.stringify(await getRanking({
+      provider: 'bat', category: 'BS U15', limit: RANK_LIMIT, publishedBoardCacheDir: path.join(path.dirname(db), 'players'),
+    })) }],
+  }))
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  try {
+    await server.connect(serverTransport)
+    await client.connect(clientTransport, { timeout: 3000 })
+    // Fixed tool name and arguments. LINE text is never passed to MCP.
+    const result = await client.callTool({ name: 'get_ranking', arguments: {} }, undefined, { timeout: 3000 })
+    const block = Array.isArray(result.content) ? result.content[0] : undefined
+    if (result.isError || block?.type !== 'text') return UNAVAILABLE
+    const [board] = ranking.parse(JSON.parse(block.text)).boards
+    if (!board.entries.length) return UNAVAILABLE
+    const rows = board.entries.slice(0, RANK_LIMIT).map(({ rank, players: [name], points }) =>
+      `${rank}. ${name.replace(/\s+/g, ' ').trim().slice(0, 120)} — ${points.toLocaleString('en-US')} pts`)
+    return [`BAT BS U15 rankings · published ${board.publishDate}`, ...rows,
+      'Unofficial BatMatch mirror: https://batmatch.app/leaderboards'].join('\n')
+  } finally {
+    await Promise.allSettled([client.close(), server.close()])
+  }
+}
+
+async function replyToLine(token: string, replyToken: string, text: string) {
+  try {
+    const response = await fetch(REPLY_URL, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ replyToken, messages: [{ type: 'text', text }] }),
+    })
+    void response.body?.cancel().catch(() => {})
+    if (!response.ok) console.warn('[line-webhook] LINE reply rejected', response.status)
+  } catch {
+    console.warn('[line-webhook] LINE reply request failed')
+  }
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const secret = process.env.LINE_CHANNEL_SECRET
+  if (!secret) return new Response(null, { status: 503 })
+  const signature = request.headers.get('x-line-signature')
+  if (!signature || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return new Response(null, { status: 401 })
+
+  let body: Buffer | null
+  try { body = await readBody(request) } catch { return new Response(null, { status: 400 }) }
+  if (!body) return new Response(null, { status: 413 })
+  const expected = createHmac('sha256', secret).update(body).digest()
+  if (!timingSafeEqual(Buffer.from(signature, 'base64'), expected)) return new Response(null, { status: 401 })
+
+  let payload: z.infer<typeof envelope>
+  try { payload = envelope.parse(JSON.parse(body.toString('utf8'))) } catch {
+    return new Response(null, { status: 400 })
+  }
+  const mode = process.env.LINE_PILOT_MODE ?? 'group'
+  const group = mode === 'group' ? process.env.LINE_ALLOWED_GROUP_ID : undefined
+  const user = mode === 'dm' ? process.env.LINE_ALLOWED_USER_ID : undefined
+  const dmEnabled = user !== undefined && USER_ID.test(user)
+  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN
+  if (!token || (!group && !dmEnabled)) return new Response(null, { status: 200 })
+  for (const item of payload.events) {
+    const parsed = lineEvent.safeParse(item)
+    if (!parsed.success) continue
+    const event = parsed.data
+    const source = event.source
+    const allowed = mode === 'dm'
+      ? dmEnabled && source?.type === 'user' && source.userId === user &&
+        source.groupId === undefined && source.roomId === undefined
+      : mode === 'group' && source?.type === 'group' && source.groupId === group
+    if (!allowed || event.mode !== 'active' || event.type !== 'message' ||
+      event.message?.type !== 'text' || !/^!bat[ \t]+ranking[ \t]+BS[ \t]+U15$/i.test(event.message.text?.trim() ?? '') ||
+      !event.replyToken || !event.webhookEventId || !claimEvent(event.webhookEventId)) continue
+
+    const text = await rankingReply().catch(() => UNAVAILABLE)
+    await replyToLine(token, event.replyToken, text)
+  }
+  return new Response(null, { status: 200 })
+}

@@ -39,6 +39,16 @@ export async function readRankingCache(provider: ProviderTag): Promise<Ranking |
   }
 }
 
+/** Explicitly scoped snapshot read. No global root or legacy-file cleanup. */
+export async function readRankingCacheAt(dir: string, provider: ProviderTag): Promise<Ranking | null> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(path.join(dir, `ranking-${provider}.json`), 'utf8')) as Ranking
+    return parsed.provider === provider && Array.isArray(parsed.series) && parsed.series.length > 0 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 export async function writeRankingCache(data: Ranking): Promise<void> {
   const file = cacheFile(data.provider)
   const tmp = `${file}.tmp`

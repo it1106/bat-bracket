@@ -12,7 +12,7 @@
 // Runtime imports stay relative and @/-free: over SSH the server starts in
 // /root, where tsx cannot resolve the app's path aliases.
 import path from 'path'
-import { readRankingCache, __setRankingCacheRootForTesting } from '../../lib/ranking/cache'
+import { readRankingCache, readRankingCacheAt, __setRankingCacheRootForTesting } from '../../lib/ranking/cache'
 import { readRankingPlayerDetail, __setRankingPlayerCacheRootForTesting } from '../../lib/ranking/player-cache'
 import { expiryDateForWeek, weekSortKey, TOP_N } from '../../lib/ranking/player-view'
 import { samePartner } from '../../lib/ranking/partner-name'
@@ -81,7 +81,9 @@ export function publishDateIso(publishDate: string, provider: Provider): string 
   if (!m) return null
   let year = parseInt(m[3], 10)
   if (provider === 'bat' && year > 2400) year -= 543
-  return isoDay(new Date(Date.UTC(year, parseInt(m[2], 10) - 1, parseInt(m[1], 10))))
+  const month = Number(m[2]), day = Number(m[1])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? isoDay(date) : null
 }
 
 /** The first publication that no longer counts a result from ISO week `week`
@@ -243,6 +245,8 @@ export function eligibleIn(key: string, year: number, birthYear: number): boolea
 }
 
 export interface RankingOptions {
+  /** For a published-board-only consumer: use a scoped read-only snapshot and require a series date. */
+  publishedBoardCacheDir?: string
   provider?: Provider
   category?: string
   player?: string
@@ -365,6 +369,8 @@ const ASSUMPTIONS = 'Projections assume no new results, weekly publication on Tu
 
 export async function getRanking(opts: RankingOptions): Promise<unknown> {
   const asOf = checkAsOf(opts.asOf)
+  const boardDir = opts.publishedBoardCacheDir
+  if (boardDir !== undefined && (opts.player || asOf)) throw new Error('Only published boards are available')
   const providers = opts.provider ? [opts.provider] : PROVIDERS
   const limit = opts.limit ?? 20
 
@@ -372,10 +378,14 @@ export async function getRanking(opts: RankingOptions): Promise<unknown> {
     if (!opts.category) throw new Error('Give a category (e.g. "BS U15"), a player, or both.')
     const boards = []
     for (const provider of providers) {
-      const r = await snapshot(provider)
+      const r = await (boardDir === undefined ? snapshot(provider) : readRankingCacheAt(boardDir, provider))
       if (!r) continue
-      const fromDay = publishDateIso(r.publishDate, provider) ?? isoDay(new Date())
       for (const ev of eventsFor(r, opts.category)) {
+        const seriesDate = r.series?.find(s => s.seriesId === ev.seriesId)?.publishDate
+        const fromDay = boardDir === undefined
+          ? (publishDateIso(r.publishDate, provider) ?? isoDay(new Date()))
+          : (typeof seriesDate === 'string' ? publishDateIso(seriesDate, provider) : null)
+        if (!fromDay) continue
         const base = { provider, category: categoryLabel(categoryKey(ev.eventName)!), eventName: ev.eventName,
           publishDate: fromDay, entriesTotal: ev.entries.length }
         if (!asOf) { boards.push({ ...base, entries: ev.entries.slice(0, limit).map(boardRow) }); continue }
