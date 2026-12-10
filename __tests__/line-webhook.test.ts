@@ -36,9 +36,19 @@ beforeEach(() => {
   fs.mkdirSync(path.join(dir, 'players'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'players', 'ranking-bat.json'), JSON.stringify({
     provider: 'bat', publishDate: '1/12/2569', rankingId: '2',
-    series: [{ seriesId: '189', label: 'Junior', rankingId: '2', publishDate: '8/12/2569' }],
+    series: [
+      { seriesId: '189', label: 'Junior', rankingId: '2', publishDate: '8/12/2569' },
+      { seriesId: '289', label: 'Open', rankingId: '2', publishDate: '1/12/2569' },
+    ],
     events: [{ eventCode: 'U15_MS', eventName: 'U15 Boys singles', seriesId: '189', rankingId: '2', entries: [
       { rank: 1, name: 'Fixture Player', slug: 'fixture-player', points: 14000, tournaments: 1 },
+    ] }, { eventCode: 'U17_MS', eventName: 'U17 Boys singles', seriesId: '189', rankingId: '2', entries: [
+      { rank: 1, name: 'U17 Fixture', slug: 'u17-fixture', points: 17000, tournaments: 1 },
+    ] }, { eventCode: 'U13_WD', eventName: 'U13 Girls doubles', seriesId: '189', rankingId: '2', entries: [
+      { rank: 1, players: [{ name: 'Fixture One', slug: 'fixture-one' }, { name: 'Fixture Two', slug: 'fixture-two' }],
+        points: 13000, tournaments: 1 },
+    ] }, { eventCode: 'MS', eventName: "Men's Singles", seriesId: '289', rankingId: '2', entries: [
+      { rank: 1, name: 'Open Fixture', slug: 'open-fixture', points: 12000, tournaments: 1 },
     ] }],
   }))
 })
@@ -134,9 +144,34 @@ test('a signed active DM from the configured user returns the ranking', async ()
   expect(JSON.parse(reply.mock.calls[0][1]?.body as string).messages[0].text).toContain('Fixture Player')
 })
 
+test.each([
+  ['!bat ranking BS U17', 'BAT BS U17 rankings · published 2026-12-08', 'U17 Fixture — 17,000 pts'],
+  ['!BAT\tranking  gd\tU13', 'BAT GD U13 rankings · published 2026-12-08', 'Fixture One / Fixture Two — 13,000 pts'],
+  ['!bat ranking MS', 'BAT MS rankings · published 2026-12-01', 'Open Fixture — 12,000 pts'],
+])('authorized DM %s returns the requested ranking board', async (command, heading, entry) => {
+  enableDm()
+  expect((await send([dm(command)])).status).toBe(200)
+  expect(reply).toHaveBeenCalledTimes(1)
+  const { messages } = JSON.parse(reply.mock.calls[0][1]?.body as string)
+  expect(messages[0].text).toContain(heading)
+  expect(messages[0].text).toContain(entry)
+})
+
+test('a well-formed category with no published board returns an unavailable reply in DM', async () => {
+  enableDm()
+  expect((await send([dm('!bat ranking GS U19')])).status).toBe(200)
+  expect(reply).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(reply.mock.calls[0][1]?.body as string).messages[0].text).toContain('temporarily unavailable')
+})
+
+test('group mode does not enable the expanded DM command set', async () => {
+  expect((await send([event('!bat ranking BS U17')])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
 test('DM mode ignores other users, unsupported commands and malformed or inactive events', async () => {
   enableDm()
-  expect((await send([null, dm(undefined, `U${'c'.repeat(32)}`), dm('!bat ranking BS U17'),
+  expect((await send([null, dm('!bat ranking BS U17', `U${'c'.repeat(32)}`), dm('!bat ranking ZZ U17'),
     dm('!bat ranking BS U15 extra'), { ...dm(), mode: 'standby' },
     { ...dm(), source: { type: 'user' } }, { ...dm(), source: { type: 'user', userId: 42 } },
     { ...dm(), source: { ...dm().source, groupId } },

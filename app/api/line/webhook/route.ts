@@ -12,6 +12,7 @@ const MAX_BODY = 256 * 1024
 const MAX_EVENTS = 4096
 const SEEN_MS = 5 * 60_000
 const RANK_LIMIT = 5
+const RANK_COMMAND = /^!bat[ \t]+ranking[ \t]+((?:BS|GS|BD|GD|XD)[ \t]+U[1-9]\d?|MS|WS|MD|WD|XD)$/i
 const USER_ID = /^U[0-9a-f]{32}$/
 const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
 const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
@@ -30,7 +31,7 @@ const envelope = z.object({ events: z.array(z.unknown()) })
 const ranking = z.object({
   boards: z.array(z.object({
     publishDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    entries: z.array(z.object({ rank: z.number(), players: z.tuple([z.string().min(1)]), points: z.number() })),
+    entries: z.array(z.object({ rank: z.number(), players: z.array(z.string().min(1)).min(1).max(2), points: z.number() })),
   })).length(1),
 })
 
@@ -70,29 +71,31 @@ function claimEvent(id: string): boolean {
   return true
 }
 
-async function rankingReply(): Promise<string> {
+async function rankingReply(category: string): Promise<string> {
   const client = new Client({ name: 'batmatch-line', version: '1.0.0' })
   const db = process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
   const server = new McpServer({ name: 'batmatch-line-ranking', version: '1.0.0' })
-  server.registerTool('get_ranking', { description: 'Read the published BAT BS U15 board.', inputSchema: {},
+  server.registerTool('get_ranking', { description: 'Read the selected published BAT board.', inputSchema: {},
     annotations: { readOnlyHint: true, destructiveHint: false } }, async () => ({
     content: [{ type: 'text', text: JSON.stringify(await getRanking({
-      provider: 'bat', category: 'BS U15', limit: RANK_LIMIT, publishedBoardCacheDir: path.join(path.dirname(db), 'players'),
+      provider: 'bat', category, limit: RANK_LIMIT, publishedBoardCacheDir: path.join(path.dirname(db), 'players'),
     })) }],
   }))
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   try {
     await server.connect(serverTransport)
     await client.connect(clientTransport, { timeout: 3000 })
-    // Fixed tool name and arguments. LINE text is never passed to MCP.
+    // Fixed tool name and empty MCP arguments. Only the validated category selects the board.
     const result = await client.callTool({ name: 'get_ranking', arguments: {} }, undefined, { timeout: 3000 })
     const block = Array.isArray(result.content) ? result.content[0] : undefined
     if (result.isError || block?.type !== 'text') return UNAVAILABLE
     const [board] = ranking.parse(JSON.parse(block.text)).boards
     if (!board.entries.length) return UNAVAILABLE
-    const rows = board.entries.slice(0, RANK_LIMIT).map(({ rank, players: [name], points }) =>
-      `${rank}. ${name.replace(/\s+/g, ' ').trim().slice(0, 120)} — ${points.toLocaleString('en-US')} pts`)
-    return [`BAT BS U15 rankings · published ${board.publishDate}`, ...rows,
+    const rows = board.entries.slice(0, RANK_LIMIT).map(({ rank, players, points }) => {
+      const names = players.map(name => name.replace(/\s+/g, ' ').trim().slice(0, 120)).join(' / ')
+      return `${rank}. ${names} — ${points.toLocaleString('en-US')} pts`
+    })
+    return [`BAT ${category} rankings · published ${board.publishDate}`, ...rows,
       'Unofficial BatMatch mirror: https://batmatch.app/leaderboards'].join('\n')
   } finally {
     await Promise.allSettled([client.close(), server.close()])
@@ -145,10 +148,14 @@ export async function POST(request: Request): Promise<Response> {
         source.groupId === undefined && source.roomId === undefined
       : mode === 'group' && source?.type === 'group' && source.groupId === group
     if (!allowed || event.mode !== 'active' || event.type !== 'message' ||
-      event.message?.type !== 'text' || !/^!bat[ \t]+ranking[ \t]+BS[ \t]+U15$/i.test(event.message.text?.trim() ?? '') ||
-      !event.replyToken || !event.webhookEventId || !claimEvent(event.webhookEventId)) continue
+      event.message?.type !== 'text' || !event.replyToken || !event.webhookEventId) continue
+    const match = RANK_COMMAND.exec(event.message.text?.trim() ?? '')
+    if (!match) continue
+    const category = match[1].toUpperCase().replace(/[ \t]+/g, ' ')
+    if (mode === 'group' && category !== 'BS U15') continue
+    if (!claimEvent(event.webhookEventId)) continue
 
-    const text = await rankingReply().catch(() => UNAVAILABLE)
+    const text = await rankingReply(category).catch(() => UNAVAILABLE)
     await replyToLine(token, event.replyToken, text)
   }
   return new Response(null, { status: 200 })

@@ -1,6 +1,6 @@
 # BatMatch LINE pilot
 
-The webhook accepts the single command `!bat ranking BS U15` and returns up to five published BAT rankings, the publication date, and a BatMatch link. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
+In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply; other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
 
 ## First smoke test: Ed only
 
