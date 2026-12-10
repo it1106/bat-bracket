@@ -115,3 +115,8 @@ test('without the app, club moves come from the match DB', async () => {
   const r = await playerClub(reader, { player: KEY, appUrl: null, now })
   expect(r.players[0].changes).toEqual([])
 })
+
+test('entry-name switches come with each player', async () => {
+  const r = await playerClub(reader, { player: KEY, appUrl: null, now })
+  expect(r.players[0].entrySwitches).toEqual([])
+})

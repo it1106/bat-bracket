@@ -12,6 +12,8 @@ export type PlayerClub = {
   affiliations: Affiliation[]
   /** Profile-club moves we noticed, newest first: the move happened between previousCheckAt and noticedAt. */
   changes: ClubMove[]
+  /** One-way switches in the club names they entered under (evidence, dated to the tournaments either side), newest first. */
+  entrySwitches: ReturnType<MatchDbReader['entrySwitches']>
   note?: string
 }
 export type ClubMove = { fromClub: string | null; toClub: string | null; noticedAt: string; previousCheckAt: string }
@@ -76,6 +78,7 @@ export async function playerClub(reader: MatchDbReader, opts: {
       name: h.name, playerKey: h.playerKey, profileClub: profile.club, checkedAt: profile.checkedAt,
       affiliations: byKind(reader.affiliations(h.playerKey, since)),
       changes: profile.changes ?? reader.clubChanges(h.playerKey),
+      entrySwitches: reader.entrySwitches(h.playerKey),
       ...(profile.note && { note: profile.note }),
     }
   }))

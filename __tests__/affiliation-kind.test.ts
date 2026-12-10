@@ -43,6 +43,8 @@ test.each([
   ['TEAM INDIA', 'country'],
   ['Team Lao', 'country'],
   ['กองทัพอากาศ', 'club'],
+  ['ศูนย์การเรียนสยามวิชชาลัย', 'school'],
+  ['ศูนย์การเรียนเซนต์ยอห์นบอสโก อุปถัมภ์', 'school'],
 ])('%s is %s', (name, kind) => {
   expect(classifyAffiliation(name)).toBe(kind)
 })

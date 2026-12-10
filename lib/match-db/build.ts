@@ -192,6 +192,7 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
           dob = coalesce(dob, (SELECT o.dob FROM players o WHERE o.provider <> players.provider AND o.player_key = players.linked_key
             AND (players.birth_year IS NULL OR substr(o.dob, 1, 4) = CAST(players.birth_year AS TEXT))))
         WHERE linked_key IS NOT NULL AND (birth_year IS NULL OR dob IS NULL)`)
+      insertEntryClubSwitches(db)
       const insChange = db.prepare('INSERT INTO club_changes (player_key, from_club, to_club, noticed_at, previous_check_at) VALUES (?, ?, ?, ?, ?)')
       for (const c of inputs.clubChanges ?? []) insChange.run(c.playerKey, c.fromClub, c.toClub, c.noticedAt, c.previousCheckAt)
       const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url)
@@ -214,4 +215,37 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
   } finally {
     db.close()
   }
+}
+
+/** One-way switches between the club-kind names each BAT player entered
+ *  under, in tournament order. X → Y counts only if the player never entered
+ *  as X again afterwards and never as Y before, so A → B → A is no switch. */
+function insertEntryClubSwitches(db: Database.Database): void {
+  const rows = db.prepare(`
+    SELECT mp.player_key AS k, m.tournament_id AS tid, t.name AS tname, min(m.date) AS d, mp.club AS c
+    FROM match_players mp JOIN matches m ON m.id = mp.match_id JOIN tournaments t ON t.id = m.tournament_id
+    WHERE mp.provider = 'bat' AND mp.club_kind = 'club' AND mp.club IS NOT NULL
+    GROUP BY mp.player_key, m.tournament_id, mp.club
+    ORDER BY mp.player_key, d, m.tournament_id`).all() as Array<{ k: string; tid: string; tname: string | null; d: string; c: string }>
+  const ins = db.prepare(`INSERT INTO entry_club_switches
+    (player_key, from_club, to_club, last_as_from, last_tournament_as_from, first_as_to, first_tournament_as_to)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+  type Run = { club: string; firstD: string; firstT: string | null; lastD: string; lastT: string | null }
+  const flush = (key: string, runs: Run[]) => {
+    for (let i = 0; i + 1 < runs.length; i++) {
+      const from = runs[i], to = runs[i + 1]
+      if (runs.slice(i + 1).some(r => r.club === from.club)) continue
+      if (runs.slice(0, i + 1).some(r => r.club === to.club)) continue
+      ins.run(key, from.club, to.club, from.lastD, from.lastT, to.firstD, to.firstT)
+    }
+  }
+  let key: string | null = null
+  let runs: Run[] = []
+  for (const r of rows) {
+    if (r.k !== key) { if (key !== null) flush(key, runs); key = r.k; runs = [] }
+    const last = runs[runs.length - 1]
+    if (last && last.club === r.c) { last.lastD = r.d; last.lastT = r.tname }
+    else runs.push({ club: r.c, firstD: r.d, firstT: r.tname, lastD: r.d, lastT: r.tname })
+  }
+  if (key !== null) flush(key, runs)
 }

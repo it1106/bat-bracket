@@ -158,7 +158,9 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
       + '(which school, which province), answer from that kind\'s entry. profileClub null with checkedAt and no note: their BAT '
       + 'profile lists no club. profileClub null with a note: the profile could not be checked now. Either way never present an '
       + 'entry name as their club. changes lists club moves we noticed (from → to, between previousCheckAt and noticedAt); '
-      + 'only moves since BatMatch began checking profiles in December 2026 are known. For moves across players, query club_changes. '
+      + 'only moves since BatMatch began checking profiles in December 2026 are known. entrySwitches are one-way switches in the '
+      + 'club name they entered tournaments under (ลงในนาม X until lastAsFrom, Y from firstAsTo): evidence of a move, older history '
+      + 'included; say it is from entries. For moves across players, query club_changes and entry_club_switches. '
       + 'Several players can match a name: list them.',
     inputSchema: {
       player: z.string().min(1).describe('Part of a player name (Thai), a nickname the site knows, or a playerKey'),

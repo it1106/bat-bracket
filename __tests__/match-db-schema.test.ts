@@ -9,7 +9,7 @@ describe('match DB schema', () => {
     const rows = db.prepare("SELECT name, type FROM sqlite_master WHERE type IN ('table','view')").all() as Array<{ name: string; type: string }>
     const tables = rows.filter(r => r.type === 'table').map(r => r.name).sort()
     const views = rows.filter(r => r.type === 'view').map(r => r.name)
-    expect(tables).toEqual(['bat_points', 'club_changes', 'match_players', 'match_sets', 'matches', 'meta', 'players', 'tournaments', 'upcoming_tournaments'])
+    expect(tables).toEqual(['bat_points', 'club_changes', 'entry_club_switches', 'match_players', 'match_sets', 'matches', 'meta', 'players', 'tournaments', 'upcoming_tournaments'])
     expect(views).toEqual(['player_matches'])
     const playerCols = (db.prepare('PRAGMA table_info(players)').all() as Array<{ name: string }>).map(c => c.name)
     expect(playerCols).toEqual(expect.arrayContaining(['linked_key', 'birth_year', 'dob']))

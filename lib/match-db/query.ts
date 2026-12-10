@@ -73,6 +73,12 @@ export function checkReadOnlySql(sql: string): string {
 
 /** Read-only access to the match DB. Reopens the file whenever it has been
  *  replaced (the builder renames a fresh file over it). */
+export type EntrySwitch = {
+  fromClub: string; toClub: string
+  lastAsFrom: string; lastTournamentAsFrom: string | null
+  firstAsTo: string; firstTournamentAsTo: string | null
+}
+
 export class MatchDbReader {
   private db: Database.Database | null = null
   private openedIno = -1
@@ -142,6 +148,14 @@ export class MatchDbReader {
   /** Players whose name contains `text`, or the full name of a nickname
    *  (`aliases`, the site's search aliases) that `text` calls up. Nickname
    *  hits come first. */
+  /** One-way switches in a BAT player's club entry names, newest first. */
+  entrySwitches(key: string): EntrySwitch[] {
+    return this.handle().prepare(`
+      SELECT from_club AS fromClub, to_club AS toClub, last_as_from AS lastAsFrom, last_tournament_as_from AS lastTournamentAsFrom,
+        first_as_to AS firstAsTo, first_tournament_as_to AS firstTournamentAsTo
+      FROM entry_club_switches WHERE player_key = ? ORDER BY first_as_to DESC, rowid DESC`).all(key) as EntrySwitch[]
+  }
+
   /** A BAT player's recorded club moves, newest first. */
   clubChanges(key: string): Array<{ fromClub: string | null; toClub: string | null; noticedAt: string; previousCheckAt: string }> {
     return this.handle().prepare(`

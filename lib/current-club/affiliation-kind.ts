@@ -28,7 +28,7 @@ export function classifyAffiliation(raw: string): AffiliationKind {
   const bare = name.replace(/^(จังหวัด|จ\.)\s*/, '')
   if (PROVINCE_NAMES.has(bare)) return 'province'
   // Demonstration schools (สาธิต…) often carry their university's name.
-  if (/^(รร\.|ร\.ร\.?\s|โรงเรียน|สาธิต|อนุบาล)/.test(name) || /school/i.test(name)) return 'school'
+  if (/^(รร\.|ร\.ร\.?\s|โรงเรียน|สาธิต|อนุบาล|ศูนย์การเรียน)/.test(name) || /school/i.test(name)) return 'school'
   if (/^(ม\.|มรภ\.|มทร\.)/.test(name) || /มหาวิทยาลัย/.test(name) || /university/i.test(name)) return 'university'
   if (/(วิทยาลัย|วิทยาคม|ศึกษา)$/.test(name)) return 'school'
   return 'club'

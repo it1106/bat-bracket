@@ -131,6 +131,17 @@ CREATE TABLE club_changes (
 );
 CREATE INDEX club_changes_player ON club_changes (player_key);
 
+CREATE TABLE entry_club_switches (
+  player_key TEXT NOT NULL,
+  from_club TEXT NOT NULL,
+  to_club TEXT NOT NULL,
+  last_as_from TEXT NOT NULL,
+  last_tournament_as_from TEXT,
+  first_as_to TEXT NOT NULL,
+  first_tournament_as_to TEXT
+);
+CREATE INDEX entry_club_switches_player ON entry_club_switches (player_key);
+
 CREATE TABLE upcoming_tournaments (
   name TEXT NOT NULL,
   start_date TEXT NOT NULL,
@@ -201,6 +212,7 @@ ${UPCOMING_BY_LEVEL_SQL}
 ${POINTS_SQL}
 - Only finished matches (a winner, walkover or retirement) are stored, and the database is rebuilt at most hourly while tournaments are in play. For matches not played yet ("who does X play next", today's order of play) or played in the last hour, use the live_schedule tool; its players carry the same player_key, so look up past meetings here with it.
 - players.club is the name the player entered under most often (any kind); players.profile_club is the club (สโมสร) on their BAT profile now (profile_club_at = when checked, NULL = not checked yet). "ทีม", "สังกัด", "สโมสร", team and club mean profile_club; for a fresh value use the player_club tool.
+- entry_club_switches (BAT only) lists one-way switches in the club name a player entered tournaments under (club-kind entries only, so schools, provinces and countries are ignored): from_club until last_as_from (last_tournament_as_from), to_club from first_as_to (first_tournament_as_to); ISO dates. A switch the player later reversed (A → B → A) is not listed. It is evidence of a move from entries (ลงในนาม), dated to the tournaments either side, and covers all recorded history; club_changes is the profile-based record. Recent switches: SELECT pl.display_name, s.from_club, s.to_club, s.first_as_to FROM entry_club_switches s JOIN players pl ON pl.provider = 'bat' AND pl.player_key = s.player_key WHERE s.first_as_to >= ? ORDER BY s.first_as_to DESC
 - club_changes records BAT players seen to move club (profile club): from_club → to_club (NULL = no club listed), noticed_at = when we saw the new club, previous_check_at = when the old one was last seen, so the move happened between the two (ISO times). It only holds moves since BatMatch began checking profiles (December 2026), at most 14 days apart. Join players ON players.provider = 'bat' AND players.player_key = club_changes.player_key for names. Recent moves: SELECT pl.display_name, c.from_club, c.to_club, c.noticed_at FROM club_changes c JOIN players pl ON pl.provider = 'bat' AND pl.player_key = c.player_key WHERE c.noticed_at >= ? ORDER BY c.noticed_at DESC
 - match_players.club is the affiliation the player entered that tournament under; club_kind is country, province, school, university or club (club = an entry name, not necessarily their club). Latest school: filter club_kind = 'school', newest date first.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`
