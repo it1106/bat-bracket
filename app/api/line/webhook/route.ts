@@ -12,14 +12,16 @@ const MAX_BODY = 256 * 1024
 const MAX_EVENTS = 4096
 const SEEN_MS = 5 * 60_000
 const RANK_LIMIT = 5
-const GROUP_ID = /^C[a-f0-9]{32}$/i
+const USER_ID = /^U[0-9a-f]{32}$/
 const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
 const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
 const recentEvents = new Map<string, number>()
 
 const lineEvent = z.object({
   type: z.string(), mode: z.string().optional(),
-  source: z.object({ type: z.string(), groupId: z.string().optional() }).optional(),
+  source: z.object({
+    type: z.string(), groupId: z.string().optional(), userId: z.string().optional(), roomId: z.string().optional(),
+  }).optional(),
   message: z.object({ type: z.string(), text: z.string().optional() }).optional(),
   replyToken: z.string().min(1).max(256).optional(),
   webhookEventId: z.string().min(1).max(128).optional(),
@@ -127,17 +129,22 @@ export async function POST(request: Request): Promise<Response> {
   try { payload = envelope.parse(JSON.parse(body.toString('utf8'))) } catch {
     return new Response(null, { status: 400 })
   }
-  const group = process.env.LINE_ALLOWED_GROUP_ID
+  const mode = process.env.LINE_PILOT_MODE ?? 'group'
+  const group = mode === 'group' ? process.env.LINE_ALLOWED_GROUP_ID : undefined
+  const user = mode === 'dm' ? process.env.LINE_ALLOWED_USER_ID : undefined
+  const dmEnabled = user !== undefined && USER_ID.test(user)
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN
+  if (!token || (!group && !dmEnabled)) return new Response(null, { status: 200 })
   for (const item of payload.events) {
     const parsed = lineEvent.safeParse(item)
     if (!parsed.success) continue
     const event = parsed.data
-    if (event.source?.type !== 'group' || !event.source.groupId) continue
-    if (!group && process.env.LINE_LOG_GROUP_JOIN === '1' && event.type === 'join' && GROUP_ID.test(event.source.groupId)) {
-      console.info('[line-webhook] joined group', event.source.groupId)
-    }
-    if (!group || !token || group !== event.source.groupId || event.mode !== 'active' || event.type !== 'message' ||
+    const source = event.source
+    const allowed = mode === 'dm'
+      ? dmEnabled && source?.type === 'user' && source.userId === user &&
+        source.groupId === undefined && source.roomId === undefined
+      : mode === 'group' && source?.type === 'group' && source.groupId === group
+    if (!allowed || event.mode !== 'active' || event.type !== 'message' ||
       event.message?.type !== 'text' || !/^!bat[ \t]+ranking[ \t]+BS[ \t]+U15$/i.test(event.message.text?.trim() ?? '') ||
       !event.replyToken || !event.webhookEventId || !claimEvent(event.webhookEventId)) continue
 

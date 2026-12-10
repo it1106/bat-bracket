@@ -7,6 +7,7 @@ import { readRankingCache, __setRankingCacheRootForTesting } from '@/lib/ranking
 
 const secret = 'line-fixture-signing-key'
 const groupId = `C${'a'.repeat(32)}`
+const userId = `U${'b'.repeat(32)}`
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'batmatch-line-'))
 const reply = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response('{}'))
 let env: NodeJS.ProcessEnv
@@ -28,6 +29,8 @@ beforeEach(() => {
   process.env = { ...env, LINE_CHANNEL_SECRET: secret, LINE_CHANNEL_ACCESS_TOKEN: 'line-fixture-reply-key',
     LINE_ALLOWED_GROUP_ID: groupId, BATMATCH_DB: path.join(dir, 'read-only.db') }
   delete process.env.LINE_LOG_GROUP_JOIN
+  delete process.env.LINE_PILOT_MODE
+  delete process.env.LINE_ALLOWED_USER_ID
   reply.mockClear()
   jest.spyOn(global, 'fetch').mockImplementation(reply)
   fs.mkdirSync(path.join(dir, 'players'), { recursive: true })
@@ -118,11 +121,72 @@ test('rejects oversized request bodies', async () => {
   expect(reply).not.toHaveBeenCalled()
 })
 
-test('bootstrap logs only the signed join group ID, never chat text or a reply', async () => {
+const dm = (text?: string, sender = userId) => ({ ...event(text), source: { type: 'user', userId: sender } })
+const enableDm = () => {
+  process.env.LINE_PILOT_MODE = 'dm'
+  process.env.LINE_ALLOWED_USER_ID = userId
+}
+
+test('a signed active DM from the configured user returns the ranking', async () => {
+  enableDm()
+  expect((await send([dm()])).status).toBe(200)
+  expect(reply).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(reply.mock.calls[0][1]?.body as string).messages[0].text).toContain('Fixture Player')
+})
+
+test('DM mode ignores other users, unsupported commands and malformed or inactive events', async () => {
+  enableDm()
+  expect((await send([null, dm(undefined, `U${'c'.repeat(32)}`), dm('!bat ranking BS U17'),
+    dm('!bat ranking BS U15 extra'), { ...dm(), mode: 'standby' },
+    { ...dm(), source: { type: 'user' } }, { ...dm(), source: { type: 'user', userId: 42 } },
+    { ...dm(), source: { ...dm().source, groupId } },
+    { ...dm(), source: { ...dm().source, roomId: 'fixture-room' } },
+    { ...dm(), source: { ...dm().source, type: 'room' } },
+    { ...dm(), replyToken: '' }, { ...dm(), webhookEventId: undefined },
+  ])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('DM mode rejects invalid signatures', async () => {
+  enableDm()
+  expect((await send([dm()], false)).status).toBe(401)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('DM mode ignores an allowlisted group even when both IDs are configured', async () => {
+  enableDm()
+  expect((await send([{ ...event(), source: { ...event().source, userId } }])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test.each([undefined, 'group'])('group mode (%s) does not authorize configured DM user', async mode => {
+  if (mode !== undefined) process.env.LINE_PILOT_MODE = mode
+  process.env.LINE_ALLOWED_USER_ID = userId
+  const groupEvent = event()
+  expect((await send([dm(), groupEvent])).status).toBe(200)
+  expect(reply).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(reply.mock.calls[0][1]?.body as string).replyToken).toBe(groupEvent.replyToken)
+})
+
+test.each([undefined, '', 'invalid', `${userId},${userId}`, `${userId}\n`])('DM mode fails closed with unusable user config %#', async allowed => {
+  process.env.LINE_PILOT_MODE = 'dm'
+  if (allowed !== undefined) process.env.LINE_ALLOWED_USER_ID = allowed
+  expect((await send([dm(), event()])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test.each(['', 'disabled', 'DM', 'unexpected'])('mode %j does not fall back to either allowlist', async mode => {
+  enableDm()
+  process.env.LINE_PILOT_MODE = mode
+  expect((await send([dm(), event()])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('legacy group bootstrap flag does not log identifiers or send replies', async () => {
   const log = jest.spyOn(console, 'info').mockImplementation(() => {})
   delete process.env.LINE_ALLOWED_GROUP_ID
   process.env.LINE_LOG_GROUP_JOIN = '1'
   expect((await send([event('private chat'), { type: 'join', source: { type: 'group', groupId } }])).status).toBe(200)
-  expect(log.mock.calls).toEqual([['[line-webhook] joined group', groupId]])
+  expect(log).not.toHaveBeenCalled()
   expect(reply).not.toHaveBeenCalled()
 })
