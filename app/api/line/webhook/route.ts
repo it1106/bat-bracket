@@ -19,6 +19,7 @@ const SEEN_MS = 5 * 60_000
 const RANK_LIMIT = 5
 const RANK_COMMAND = /^!bat[ \t]+ranking[ \t]+((?:BS|GS|BD|GD|XD)[ \t]+U[1-9]\d?|MS|WS|MD|WD|XD)$/i
 const USER_ID = /^U[0-9a-f]{32}$/
+const GROUP_ID = /^C[0-9a-f]{32}$/
 const REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
 const LOADING_URL = 'https://api.line.me/v2/bot/chat/loading/start'
 const FREE_FORM = /^!bat[ \t]+(\S[\s\S]*)$/i
@@ -178,6 +179,13 @@ export async function POST(request: Request): Promise<Response> {
   let payload: z.infer<typeof envelope>
   try { payload = envelope.parse(JSON.parse(body.toString('utf8'))) } catch {
     return new Response(null, { status: 400 })
+  }
+  // Log the ID of any group the bot is added to, so it can be configured.
+  for (const item of payload.events) {
+    const joined = lineEvent.safeParse(item)
+    const groupId = joined.success && joined.data.type === 'join' && joined.data.source?.type === 'group'
+      ? joined.data.source.groupId : undefined
+    if (groupId && GROUP_ID.test(groupId)) console.info('[line-webhook] joined group', groupId)
   }
   const mode = process.env.LINE_PILOT_MODE ?? 'group'
   const group = mode === 'group' || mode === 'both' ? process.env.LINE_ALLOWED_GROUP_ID || undefined : undefined

@@ -1,10 +1,20 @@
 # BatMatch LINE pilot
 
-In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply; other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
+In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply; other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`; in `both` mode the allowed group gets every category. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
 
-## Free-form questions (DM only)
+## Both mode: DM plus the group
 
-In DM mode, any other `!bat <question>` (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. Group mode never reaches the LLM.
+`LINE_PILOT_MODE=both` serves Ed's DM (`LINE_ALLOWED_USER_ID`) and one group (`LINE_ALLOWED_GROUP_ID`) at once. Each half works only if its ID is set. Other groups and other users are ignored.
+
+- **Free-form in the group.** Any member of the allowed group can ask `!bat <question>`, with the same limits as the DM. The 2-at-once limit is shared by the DM and the group. There is no per-person cap.
+- **Replies quote the question**, so the group can see what each answer is for. LINE has no typing indicator in groups.
+- **Memory is per member**, keyed by group and member and kept apart from DM memory. A member whose user ID LINE doesn't send gets answers without memory.
+- **Getting the group ID.** Add the bot to the group. The log shows `[line-webhook] joined group <id>`: put that in `LINE_ALLOWED_GROUP_ID`, set `LINE_PILOT_MODE=both` and run `pm2 reload bat-bracket --update-env`. Only the group ID is logged, never the payload.
+- The `[line-freeform]` log line says `"chat":"dm"` or `"chat":"group"`. It holds no user IDs, group IDs or text.
+
+## Free-form questions
+
+In DM mode (and in the allowed group in `both` mode), any other `!bat <question>` (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. `group` mode never reaches the LLM; in `both` mode only the allowed group does.
 
 - **Settings** in the server's protected environment: `LLM_API_KEY`, `LLM_MODEL` (a tool-calling model id) and optionally `LLM_BASE_URL` (default `https://openrouter.ai/api/v1`). Free-form is off unless both the key and the model are set. Reload with `pm2 reload bat-bracket` after changing them.
 - **How a question is answered.**
@@ -31,7 +41,7 @@ In DM mode, any other `!bat <question>` (Thai or English) is answered by an LLM 
 
 ## Later: separately approved group test
 
-A real group test is deferred until after the DM smoke test, not waived. Agree on one test group and notify participants before enabling group replies. The authorized operator must obtain the ID for that specific group through a controlled, signature-verified LINE join event without logging or retaining the payload (if this cannot be done safely, leave group replies disabled). The old `LINE_LOG_GROUP_JOIN` flag no longer logs group IDs. Set `LINE_PILOT_MODE=group` and `LINE_ALLOWED_GROUP_ID` to the approved group in the protected environment, remove `LINE_ALLOWED_USER_ID`, and reload. Verify the command and silence on ordinary text and unsupported commands in the real group before any group rollout.
+A real group test is deferred until after the DM smoke test, not waived. Agree on one test group and notify participants before enabling group replies. The authorized operator must obtain the ID for that specific group through a controlled, signature-verified LINE join event without logging or retaining the payload (if this cannot be done safely, leave group replies disabled). The old `LINE_LOG_GROUP_JOIN` flag is no longer read; every join logs only the group ID (see Both mode). Set `LINE_PILOT_MODE=group` and `LINE_ALLOWED_GROUP_ID` to the approved group in the protected environment, remove `LINE_ALLOWED_USER_ID`, and reload. Verify the command and silence on ordinary text and unsupported commands in the real group before any group rollout.
 
 ## Stop the pilot
 

@@ -235,12 +235,12 @@ test.each(['', 'disabled', 'DM', 'unexpected'])('mode %j does not fall back to e
   expect(reply).not.toHaveBeenCalled()
 })
 
-test('legacy group bootstrap flag does not log identifiers or send replies', async () => {
+test('legacy group bootstrap flag is ignored: a join logs only the group ID and sends no reply', async () => {
   const log = jest.spyOn(console, 'info').mockImplementation(() => {})
   delete process.env.LINE_ALLOWED_GROUP_ID
   process.env.LINE_LOG_GROUP_JOIN = '1'
   expect((await send([event('private chat'), { type: 'join', source: { type: 'group', groupId } }])).status).toBe(200)
-  expect(log).not.toHaveBeenCalled()
+  expect(log.mock.calls).toEqual([['[line-webhook] joined group', groupId]])
   expect(reply).not.toHaveBeenCalled()
 })
 
@@ -567,4 +567,24 @@ test('both mode allows any ranking category in the group', async () => {
   await settle()
   expect(replies()).toHaveLength(1)
   expect(answerMock).not.toHaveBeenCalled()
+})
+
+const join = (source: Record<string, string>) => ({ type: 'join', mode: 'active', source,
+  replyToken: `reply-join-${++id}`, webhookEventId: `fixture-join-${id}` })
+
+test.each(['dm', 'group', 'both'])('a join event logs the group ID in %s mode', async mode => {
+  enableDm()
+  process.env.LINE_PILOT_MODE = mode
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  const newGroup = `C${'e'.repeat(32)}`
+  await send([join({ type: 'group', groupId: newGroup })])
+  expect(info).toHaveBeenCalledWith('[line-webhook] joined group', newGroup)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('a join outside a group, or with a malformed ID, logs nothing', async () => {
+  enableDm()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  await send([join({ type: 'room', roomId: `R${'e'.repeat(32)}` }), join({ type: 'group', groupId: 'C\nforged' })])
+  expect(info).not.toHaveBeenCalled()
 })
