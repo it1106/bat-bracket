@@ -2,6 +2,24 @@
 
 In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categories (`BS`, `GS`, `BD`, `GD`, `XD` with an age group, e.g. `BS U17`) and open categories (`MS`, `WS`, `MD`, `WD`, `XD`). It returns up to five entries, the board’s publication date, and a BatMatch link. A well-formed category without a published board gets an unavailable reply; other text stays unanswered. Group mode still accepts only `!bat ranking BS U15`. The read-only `get_ranking` MCP tool runs in-process against the local ranking cache; there is no public MCP endpoint or AI model.
 
+## Free-form questions (DM only)
+
+In DM mode, any other `!bat <question>` (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. Group mode never reaches the LLM.
+
+- **Settings** in the server's protected environment: `LLM_API_KEY`, `LLM_MODEL` (a tool-calling model id) and optionally `LLM_BASE_URL` (default `https://openrouter.ai/api/v1`). Free-form is off unless both the key and the model are set. Reload with `pm2 reload bat-bracket` after changing them.
+- **How a question is answered.**
+  - The webhook returns 200 at once and shows LINE's typing indicator.
+  - It answers in the background with the LINE reply API (never push).
+- **Limits.**
+  - 6 model rounds, 45 s in total and 800 tokens per completion.
+  - Tool results are cut at 12,000 characters, and replies at 1,800 characters plus a BatMatch link.
+  - Questions are capped at 500 characters.
+  - At most 2 questions run at once per PM2 worker; beyond that the bot replies "busy".
+  - A failure or timeout gets a short Thai/English fallback.
+- **Logging.** One `[line-freeform]` line per question: model, rounds, tool names, duration, token counts and outcome. The question and reply text are never logged.
+- **OpenRouter account.** In privacy settings, exclude providers that train on prompts.
+- **Turn it off.** Clear `LLM_API_KEY` and reload.
+
 ## First smoke test: Ed only
 
 1. Do not deploy or expose the route until the normal review/deployment approvals are in place and the ingress owner has verified the effective body-size limit and body-read deadline for `POST /api/line/webhook`. Use the production app's secret environment for `LINE_CHANNEL_SECRET` and `LINE_CHANNEL_ACCESS_TOKEN`. The app needs read access to `.cache/players/ranking-bat.json` (or `players/ranking-bat.json` beside `BATMATCH_DB` when overridden).

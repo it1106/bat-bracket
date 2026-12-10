@@ -3,6 +3,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { POST } from '@/app/api/line/webhook/route'
+import { __settleLineWorkForTesting } from '@/lib/line/background'
+import { answerFreeForm, type FreeFormResult } from '@/lib/line/free-form'
+import { openBatmatchTools } from '@/lib/line/mcp-tools'
+
+jest.mock('../lib/line/free-form', () => ({ ...jest.requireActual('../lib/line/free-form'), answerFreeForm: jest.fn() }))
+jest.mock('../lib/line/mcp-tools', () => ({ ...jest.requireActual('../lib/line/mcp-tools'), openBatmatchTools: jest.fn() }))
+const answerMock = answerFreeForm as jest.MockedFunction<typeof answerFreeForm>
+const toolsMock = openBatmatchTools as jest.MockedFunction<typeof openBatmatchTools>
+const closeTools = jest.fn(async () => {})
+const freeFormResult = (text = 'Warin won 12 matches\nhttps://batmatch.app'): FreeFormResult =>
+  ({ text, outcome: 'answered', rounds: 2, tools: ['find_player'], promptTokens: 10, completionTokens: 5 })
 import { readRankingCache, __setRankingCacheRootForTesting } from '@/lib/ranking/cache'
 
 const secret = 'line-fixture-signing-key'
@@ -31,6 +42,12 @@ beforeEach(() => {
   delete process.env.LINE_LOG_GROUP_JOIN
   delete process.env.LINE_PILOT_MODE
   delete process.env.LINE_ALLOWED_USER_ID
+  delete process.env.LLM_API_KEY
+  delete process.env.LLM_MODEL
+  delete process.env.LLM_BASE_URL
+  answerMock.mockReset().mockResolvedValue(freeFormResult())
+  closeTools.mockClear()
+  toolsMock.mockReset().mockResolvedValue({ tools: [], call: async () => '', close: closeTools })
   reply.mockClear()
   jest.spyOn(global, 'fetch').mockImplementation(reply)
   fs.mkdirSync(path.join(dir, 'players'), { recursive: true })
@@ -224,4 +241,150 @@ test('legacy group bootstrap flag does not log identifiers or send replies', asy
   expect((await send([event('private chat'), { type: 'join', source: { type: 'group', groupId } }])).status).toBe(200)
   expect(log).not.toHaveBeenCalled()
   expect(reply).not.toHaveBeenCalled()
+})
+
+const replies = () => reply.mock.calls.filter(([url]) => url === 'https://api.line.me/v2/bot/message/reply')
+  .map(([, init]) => JSON.parse((init as RequestInit).body as string))
+const loadingCalls = () => reply.mock.calls.filter(([url]) => url === 'https://api.line.me/v2/bot/chat/loading/start')
+const enableFreeForm = () => {
+  enableDm()
+  process.env.LLM_API_KEY = 'llm-fixture-key'
+  process.env.LLM_MODEL = 'fixture/model'
+}
+
+test('free-form DM question is answered in the background', async () => {
+  enableFreeForm()
+  let release!: () => void
+  answerMock.mockImplementation(() => new Promise(resolve => { release = () => resolve(freeFormResult()) }))
+  expect((await send([dm('!bat วริณ ปีนี้ชนะกี่ครั้ง')])).status).toBe(200)
+  expect(replies()).toHaveLength(0)
+  expect(JSON.parse((loadingCalls()[0][1] as RequestInit).body as string)).toEqual({ chatId: userId, loadingSeconds: 60 })
+  await new Promise(r => setImmediate(r))
+  release()
+  await __settleLineWorkForTesting()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(answerMock.mock.calls[0][0]).toBe('วริณ ปีนี้ชนะกี่ครั้ง')
+  expect(answerMock.mock.calls[0][1].model).toBe('fixture/model')
+  expect(replies()).toHaveLength(1)
+  expect(replies()[0].messages[0].text).toBe('Warin won 12 matches\nhttps://batmatch.app')
+  expect(closeTools).toHaveBeenCalledTimes(1)
+})
+
+test('fixed command never reaches the LLM', async () => {
+  enableFreeForm()
+  await send([dm('!bat ranking BS U17')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(replies()[0].messages[0].text).toContain('U17 Fixture')
+})
+
+test('malformed command goes to the LLM', async () => {
+  enableFreeForm()
+  await send([dm('!bat ranking XYZ')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+  expect(answerMock.mock.calls[0][0]).toBe('ranking XYZ')
+})
+
+test.each(['!bat', '!bat   ', '!BAT\t'])('bare !bat is ignored %#', async text => {
+  enableFreeForm()
+  await send([dm(text)])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('plain text is ignored', async () => {
+  enableFreeForm()
+  await send([dm('hello')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('free-form off without key', async () => {
+  enableFreeForm()
+  delete process.env.LLM_API_KEY
+  await send([dm('!bat who are you')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('group mode never reaches the LLM', async () => {
+  process.env.LLM_API_KEY = 'llm-fixture-key'
+  process.env.LLM_MODEL = 'fixture/model'
+  await send([event('!bat who are you')])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('other DM user is ignored', async () => {
+  enableFreeForm()
+  await send([dm('!bat who are you', `U${'c'.repeat(32)}`)])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('long question gets the length reply', async () => {
+  enableFreeForm()
+  await send([dm(`!bat ${'ก'.repeat(501)}`)])
+  await __settleLineWorkForTesting()
+  expect(answerMock).not.toHaveBeenCalled()
+  expect(replies()[0].messages[0].text).toBe('Please keep questions under 500 characters.')
+})
+
+test('third concurrent question gets busy reply', async () => {
+  enableFreeForm()
+  const waiting: Array<() => void> = []
+  answerMock.mockImplementation(() => new Promise(resolve => { waiting.push(() => resolve(freeFormResult())) }))
+  await send([dm('!bat one'), dm('!bat two'), dm('!bat three')])
+  for (let i = 0; i < 5 && waiting.length < 2; i++) await new Promise(r => setImmediate(r))
+  expect(replies().map(r => r.messages[0].text)).toEqual(['BatMatch is busy, try again in a minute.'])
+  waiting.forEach(release => release())
+  await __settleLineWorkForTesting()
+  expect(answerMock).toHaveBeenCalledTimes(2)
+  expect(replies()).toHaveLength(3)
+})
+
+test('redelivered event is answered once', async () => {
+  enableFreeForm()
+  const question = dm('!bat who won the U15 final')
+  await send([question])
+  await send([question])
+  await __settleLineWorkForTesting()
+  expect(answerMock).toHaveBeenCalledTimes(1)
+})
+
+test('slow answer whose reply is rejected does not throw', async () => {
+  enableFreeForm()
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+  jest.spyOn(console, 'info').mockImplementation(() => {})
+  reply.mockImplementation(async url => new Response('{}', { status: url === 'https://api.line.me/v2/bot/message/reply' ? 400 : 200 }))
+  await send([dm('!bat slow question')])
+  await expect(__settleLineWorkForTesting()).resolves.toBeUndefined()
+  expect(warn).toHaveBeenCalledWith('[line-webhook] LINE reply rejected', 400)
+  reply.mockImplementation(async () => new Response('{}'))
+})
+
+test('logs metadata only', async () => {
+  enableFreeForm()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  await send([dm('!bat secret-question-text')])
+  await __settleLineWorkForTesting()
+  const lines = info.mock.calls.filter(([tag]) => tag === '[line-freeform]')
+  expect(lines).toHaveLength(1)
+  const logged = JSON.parse(lines[0][1] as string)
+  expect(logged).toEqual(expect.objectContaining({ model: 'fixture/model', rounds: 2, tools: ['find_player'], outcome: 'answered' }))
+  expect(JSON.stringify(info.mock.calls)).not.toContain('secret-question-text')
+  expect(JSON.stringify(info.mock.calls)).not.toContain('Warin won')
+})
+
+test('route module exports only fields Next.js accepts', async () => {
+  const route = await import('@/app/api/line/webhook/route')
+  const allowed = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'DELETE', 'PATCH', 'config', 'generateStaticParams',
+    'revalidate', 'dynamic', 'dynamicParams', 'fetchCache', 'preferredRegion', 'runtime', 'maxDuration']
+  expect(Object.keys(route).filter(k => !allowed.includes(k) && k !== 'default' && k !== '__esModule')).toEqual([])
 })

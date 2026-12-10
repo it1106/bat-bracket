@@ -30,14 +30,20 @@ export interface PlayerHit {
   nickname?: string
 }
 
-const RUNNER = path.join(__dirname, 'query-runner.cjs')
+/** The runner script beside this module, or, once Next has bundled this
+ *  module into .next/server (where __dirname no longer holds it), the copy in
+ *  the repo under the working directory. */
+export function queryRunnerPath(dir: string = __dirname, cwd: string = process.cwd()): string {
+  const beside = path.join(dir, 'query-runner.cjs')
+  return fs.existsSync(beside) ? beside : path.join(cwd, 'lib', 'match-db', 'query-runner.cjs')
+}
 
 /** Starts one query child under kernel limits, so it cannot outlive a dead
  *  parent (CPU-time rlimit: the parent's timer only works while the parent
  *  lives) or grow without bound (data-segment rlimit + V8 heap cap).
  *  Low CPU priority so it never competes with the site. */
 export function startQueryRunner(): ChildProcess {
-  const child = spawn('/bin/sh', ['-c', `ulimit -t ${CHILD_CPU_SECONDS}; ulimit -d ${CHILD_DATA_KB} 2>/dev/null; exec "$0" --max-old-space-size=${CHILD_JS_HEAP_MB} "$1"`, process.execPath, RUNNER], {
+  const child = spawn('/bin/sh', ['-c', `ulimit -t ${CHILD_CPU_SECONDS}; ulimit -d ${CHILD_DATA_KB} 2>/dev/null; exec "$0" --max-old-space-size=${CHILD_JS_HEAP_MB} "$1"`, process.execPath, queryRunnerPath()], {
     // stderr ignored too: a child killed by its heap cap dumps a V8 stack.
     // The parent reports why it ended.
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
