@@ -109,3 +109,22 @@ test('reading a chat whose turns have all expired deletes its file', () => {
   expect(readMemory('U1', { dir, now: 600_001 })).toEqual([])
   expect(files()).toEqual([])
 })
+
+test('chat files are readable only by their owner', () => {
+  saveTurn('U1', 'q', 'a', { dir, now: 1 })
+  const [name] = files()
+  expect(fs.statSync(path.join(dir, name)).mode & 0o777).toBe(0o600)
+})
+
+test('cutting a long answer keeps its trailing link', () => {
+  const link = 'https://batmatch.app'
+  saveTurn('U1', 'q', `${'x'.repeat(1810)}\n${link}`, { dir, now: 1 })
+  const { a } = readMemory('U1', { dir, now: 2 })[0]
+  expect(a).toHaveLength(1800)
+  expect(a.endsWith(`\n${link}`)).toBe(true)
+})
+
+test('a short answer with a link is stored unchanged', () => {
+  saveTurn('U1', 'q', 'short\nhttps://batmatch.app', { dir, now: 1 })
+  expect(readMemory('U1', { dir, now: 2 })[0].a).toBe('short\nhttps://batmatch.app')
+})

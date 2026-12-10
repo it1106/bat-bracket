@@ -45,14 +45,22 @@ export function saveTurn(userId: string, q: string, a: string, opts: { dir?: str
     fs.mkdirSync(dir, { recursive: true })
     const target = chatFile(dir, userId)
     const turns = [...readMemory(userId, { dir, now }),
-      { q: q.slice(0, MEMORY_TEXT_MAX_CHARS), a: a.slice(0, MEMORY_TEXT_MAX_CHARS), at: now }].slice(-MEMORY_TURNS)
+      { q: q.slice(0, MEMORY_TEXT_MAX_CHARS), a: cutKeepingLink(a), at: now }].slice(-MEMORY_TURNS)
     const tmp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ turns }))
+    fs.writeFileSync(tmp, JSON.stringify({ turns }), { mode: 0o600 })
     fs.renameSync(tmp, target)
     removeStale(dir)
     // Delete this chat's text once it expires, even if no one writes again.
     setTimeout(() => removeStale(dir), MEMORY_TTL_MS + 1_000).unref()
   } catch { /* memory is best-effort */ }
+}
+
+/** Cuts text to the memory limit, keeping a trailing link line (the reply's
+ *  BatMatch link) intact at the end. */
+function cutKeepingLink(text: string): string {
+  if (text.length <= MEMORY_TEXT_MAX_CHARS) return text
+  const tail = /\nhttps?:\/\/\S+$/.exec(text)?.[0] ?? ''
+  return text.slice(0, MEMORY_TEXT_MAX_CHARS - tail.length) + tail
 }
 
 /** Deletes chat and leftover temp files untouched for longer than the memory lasts. */
