@@ -172,7 +172,7 @@ describe('writeMatchDb', () => {
 
   test('meta and journal mode', () => {
     const meta = Object.fromEntries((db.prepare('SELECT key, value FROM meta').all() as Array<{ key: string; value: string }>).map(r => [r.key, r.value]))
-    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '4', match_count: '3' })
+    expect(meta).toMatchObject({ source_version: 'sv-1', schema_version: '5', match_count: '3' })
     expect(meta.built_at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(String(db.pragma('journal_mode', { simple: true })).toLowerCase()).not.toBe('wal')
   })

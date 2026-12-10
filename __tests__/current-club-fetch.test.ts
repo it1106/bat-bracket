@@ -9,7 +9,7 @@ const tournamentHtml = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'b
 const PROFILE = '/player-profile/E099B2B5-770B-4BFC-9409-B57135B5DFE1'
 
 test('parses the club from a saved profile', async () => {
-  const fetchHtml = jest.fn(async () => profileHtml)
+  const fetchHtml = jest.fn(async (_url: string) => profileHtml)
   await expect(fetchProfileClub({ profileUrl: PROFILE, fetchHtml })).resolves.toEqual({ club: 'บ้านทองหยอด', profileUrl: PROFILE })
   expect(fetchHtml).toHaveBeenCalledTimes(1)
   expect(fetchHtml.mock.calls[0][0]).toBe(`https://bat.tournamentsoftware.com${PROFILE}`)

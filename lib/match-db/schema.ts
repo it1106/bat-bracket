@@ -2,7 +2,7 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 4
+export const MATCH_DB_SCHEMA_VERSION = 5
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
@@ -75,6 +75,7 @@ CREATE TABLE match_players (
   seed TEXT,
   club TEXT,
   country TEXT,
+  player_id TEXT,
   PRIMARY KEY (match_id, side, position)
 );
 

@@ -107,8 +107,8 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
       scheduled_time, court, duration_min, winner_side, walkover, retired, sets_played, points_per_set, score_text)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insSet = db.prepare('INSERT INTO match_sets (match_id, set_no, side1_points, side2_points, winner_side) VALUES (?, ?, ?, ?, ?)')
-    const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const insMp = db.prepare(`INSERT INTO match_players (match_id, side, position, provider, player_key, name, seed, club, country, player_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     const insPlayer = db.prepare(`INSERT INTO players (provider, player_key, display_name, club, country, linked_key, birth_year, dob)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
     const insMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)')
@@ -149,7 +149,7 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
                   const club = p.playerId ? t.clubs[p.playerId] ?? null : null
                   // Collapse inner whitespace: upstream names sometimes carry double spaces.
                   const name = stripSeed(p.name).replace(/\s+/g, ' ')
-                  insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null)
+                  insMp.run(matchId, side, position, provider, key, name, seedOf(p.name), club, p.country ?? null, p.playerId ?? null)
                   let acc = accs.get(key)
                   if (!acc) { acc = { names: new Map(), clubs: new Map(), country: null, years: new Map(), dobs: new Map() }; accs.set(key, acc) }
                   bump(acc.names, name)
