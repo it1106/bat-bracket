@@ -238,3 +238,25 @@ describe('documented opponent birth-year query', () => {
     expect(r.rowCount).toBeGreaterThan(0)
   })
 })
+
+describe('documented losses query', () => {
+  let dir: string, file: string, reader: MatchDbReader
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-loss-'))
+    file = path.join(dir, 'batmatch.db')
+    buildInto(file)
+    reader = new MatchDbReader(file)
+  })
+  afterAll(() => { reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  test('is in the schema notes and lists a player\'s losses with the score', async () => {
+    const { LOSSES_SQL } = await import('@/lib/match-db/schema')
+    expect(SCHEMA_NOTES).toContain(LOSSES_SQL)
+    const loser = await reader.query(
+      'SELECT mp.provider, mp.player_key FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE mp.side <> m.winner_side LIMIT 1')
+    const [provider, key] = loser.rows[0] as [string, string]
+    const r = await reader.query(LOSSES_SQL, [provider, key])
+    expect(r.columns).toEqual(['date', 'tournament_name', 'event_name', 'round', 'opponent_names', 'score_text', 'walkover', 'retired'])
+    expect(r.rowCount).toBeGreaterThan(0)
+  })
+})
