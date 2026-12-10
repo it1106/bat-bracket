@@ -96,7 +96,9 @@ Ed chose **both**: 1 keeps answers fresh, 2 keeps the whole DB close behind.
 - **Monthly sweep.** On each discovery tick (every 15 min, around the clock — Ed asked for the quiet window too,
   leader worker only), after the existing work, refresh up to 6 players: BAT
   players with a match in the last 12 months whose cached club is missing or
-  older than 30 days, oldest first, one at a time with a 1 s gap, through the
+  older than 14 days (Ed, 2026-12-11: clubs rarely change; was 30), oldest first,
+  at most 6 per tick, one at a time with a 5 s gap, skipped while BAT is down
+  or blocking (upstream-load review), through the
   same helper the route uses. 7,359 players are active now: about 245 a day,
   ~4 per tick, so 6 leaves slack. First pass costs 2 requests per player
   (tournament page + profile), later passes 1. A run of 3 consecutive

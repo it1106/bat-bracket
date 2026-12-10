@@ -14,13 +14,17 @@ export type PlayerClub = {
 }
 
 const MAX_CLUB_NAMES = 3
+/** Under the LINE bot's 10 s tool limit; lookups run in parallel. */
+const LOOKUP_TIMEOUT_MS = 7_000
 
 async function profileClubViaApp(appUrl: string | null, key: string, fetchImpl: typeof fetch):
   Promise<{ club: string | null; checkedAt: string | null; note?: string }> {
   if (!appUrl) return { club: null, checkedAt: null, note: 'profile not checked: fetching disabled' }
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(new Error(`timed out after ${LOOKUP_TIMEOUT_MS / 1000} s`)), LOOKUP_TIMEOUT_MS)
   try {
     const res = await fetchImpl(`${appUrl.replace(/\/$/, '')}/api/players/current-club?slug=${encodeURIComponent(key)}`,
-      { signal: AbortSignal.timeout(25_000) })
+      { signal: ac.signal })
     const body = await res.json().catch(() => ({})) as { club?: string | null; checkedAt?: string; error?: string }
     if (res.ok) return { club: body.club ?? null, checkedAt: body.checkedAt ?? null }
     return {
@@ -29,6 +33,8 @@ async function profileClubViaApp(appUrl: string | null, key: string, fetchImpl: 
     }
   } catch (err) {
     return { club: null, checkedAt: null, note: `profile not checked: app unreachable (${err instanceof Error ? err.message : String(err)})` }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -59,15 +65,15 @@ export async function playerClub(reader: MatchDbReader, opts: {
 }): Promise<{ players: PlayerClub[] }> {
   const now = opts.now ?? new Date()
   const since = new Date(now.getTime() - 365 * 86_400_000).toISOString().slice(0, 10)
-  const hits = reader.findPlayer(opts.player, 5, opts.aliases).filter(h => h.provider === 'bat')
-  const players: PlayerClub[] = []
-  for (const h of hits) {
+  const exact = reader.playerByKey('bat', opts.player.trim())
+  const hits = exact ? [exact] : reader.findPlayer(opts.player, 20, opts.aliases).filter(h => h.provider === 'bat').slice(0, 5)
+  const players = await Promise.all(hits.map(async (h): Promise<PlayerClub> => {
     const profile = await profileClubViaApp(opts.appUrl, h.playerKey, opts.fetchImpl ?? fetch)
-    players.push({
+    return {
       name: h.name, playerKey: h.playerKey, profileClub: profile.club, checkedAt: profile.checkedAt,
       affiliations: byKind(reader.affiliations(h.playerKey, since)),
       ...(profile.note && { note: profile.note }),
-    })
-  }
+    }
+  }))
   return { players }
 }

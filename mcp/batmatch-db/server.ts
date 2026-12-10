@@ -155,8 +155,9 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
       + '(profileClub, checked at most a week ago): give it first, then the other affiliations by kind — โรงเรียน (school), '
       + 'จังหวัด (province), มหาวิทยาลัย (university), ทีมชาติ (country) — each with the tournament and date they last entered under it. '
       + 'A club-kind affiliation is only a name they entered under (ลงในนาม), never their สโมสร. For a question about one kind '
-      + '(which school, which province), answer from that kind\'s entry. If profileClub is null, say the profile could not be '
-      + 'checked (see note) and do not present an entry name as their club. Several players can match a name: list them.',
+      + '(which school, which province), answer from that kind\'s entry. profileClub null with checkedAt and no note: their BAT '
+      + 'profile lists no club. profileClub null with a note: the profile could not be checked now. Either way never present an '
+      + 'entry name as their club. Several players can match a name: list them.',
     inputSchema: {
       player: z.string().min(1).describe('Part of a player name (Thai), a nickname the site knows, or a playerKey'),
     },

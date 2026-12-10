@@ -280,7 +280,8 @@ export async function register() {
       const tick = async () => {
         if (!amLeader) return
         try {
-          // Profile clubs of active BAT players, about monthly (6 per tick).
+          // Profile clubs of active BAT players, every 14 days (at most 6 per tick,
+          // none while BAT is down; see lib/current-club/refresh).
           // Runs around the clock, the quiet window included.
           const { sweepCurrentClubs } = await import('./lib/current-club/refresh')
           const clubs = await sweepCurrentClubs().catch(() => ({ changed: false }))

@@ -31,6 +31,10 @@ export async function fetchProfileClub(opts: {
     profileUrl = extractProfileUrl(page)
     if (!profileUrl.includes('/player-profile/')) throw new Error('no profile link on the tournament player page')
   }
-  const { club } = parseGlobalProfileDetails(await fetchHtml(absolute(profileUrl)))
+  const html = await fetchHtml(absolute(profileUrl))
+  // A removed profile or a maintenance page can come back 200; never read
+  // one as "no club".
+  if (!/class="media__title\b/.test(html)) throw new Error('not a player profile page')
+  const { club } = parseGlobalProfileDetails(html)
   return { club: club || null, profileUrl }
 }

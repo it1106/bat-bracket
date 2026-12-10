@@ -46,3 +46,25 @@ test('cache round-trips and keeps other keys', () => {
   fs.writeFileSync(file, '{not json')
   expect(readClubCache(file)).toEqual({})
 })
+
+test('a 200 page that is not a player profile throws', async () => {
+  const home = '<html><head><title>BAT</title></head><body><h1>Tournaments</h1></body></html>'
+  await expect(fetchProfileClub({ profileUrl: PROFILE, fetchHtml: async () => home })).rejects.toThrow(/not a player profile/)
+})
+
+test('one bad entry is dropped, the rest kept', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'club-cache-'))
+  const file = path.join(dir, 'c.json')
+  fs.writeFileSync(file, JSON.stringify({ good: { club: 'x', profileUrl: '/p', fetchedAt: 't' }, bad: { club: 3 } }))
+  expect(readClubCache(file)).toEqual({ good: { club: 'x', profileUrl: '/p', fetchedAt: 't' } })
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('a read error other than a missing file never overwrites the cache', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'club-cache-'))
+  const file = path.join(dir, 'c.json')
+  fs.writeFileSync(file, '{"a":{"club":"x","profileUrl":"/p","fetchedAt":"t"}')  // truncated JSON
+  expect(() => writeClubEntry('b', { club: 'y', profileUrl: '/q', fetchedAt: 't' }, file)).toThrow()
+  expect(fs.readFileSync(file, 'utf8')).toBe('{"a":{"club":"x","profileUrl":"/p","fetchedAt":"t"}')
+  fs.rmSync(dir, { recursive: true, force: true })
+})

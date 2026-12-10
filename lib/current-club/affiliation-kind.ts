@@ -17,13 +17,19 @@ export const THAI_PROVINCES = [
 
 const PROVINCE_NAMES = new Set<string>([...THAI_PROVINCES, 'กรุงเทพ', 'กทม', 'กทม.', 'อยุธยา'])
 const COUNTRY_NAMES = new Set(['thailand', 'tha', 'ไทย', 'ประเทศไทย', 'ทีมชาติไทย', 'thailand national team'])
+/** Visiting national teams, entered as "Malaysia" or "Team Malaysia". */
+const FOREIGN_COUNTRIES = new Set(['malaysia', 'singapore', 'hong kong', 'china', 'philippines', 'myanmar', 'lao', 'laos',
+  'india', 'indonesia', 'vietnam', 'cambodia', 'japan', 'korea', 'chinese taipei', 'taiwan', 'brunei', 'macau', 'sri lanka'])
 
 export function classifyAffiliation(raw: string): AffiliationKind {
   const name = raw.trim().replace(/\s+/g, ' ')
-  if (COUNTRY_NAMES.has(name.toLowerCase())) return 'country'
+  const lower = name.toLowerCase()
+  if (COUNTRY_NAMES.has(lower) || FOREIGN_COUNTRIES.has(lower.replace(/^team /, ''))) return 'country'
   const bare = name.replace(/^(จังหวัด|จ\.)\s*/, '')
   if (PROVINCE_NAMES.has(bare)) return 'province'
-  if (/^(รร\.|โรงเรียน)/.test(name) || /school/i.test(name)) return 'school'
-  if (/^(ม\.|มหาวิทยาลัย|มรภ\.|มทร\.)/.test(name) || /university/i.test(name)) return 'university'
+  // Demonstration schools (สาธิต…) often carry their university's name.
+  if (/^(รร\.|ร\.ร\.?\s|โรงเรียน|สาธิต|อนุบาล)/.test(name) || /school/i.test(name)) return 'school'
+  if (/^(ม\.|มรภ\.|มทร\.)/.test(name) || /มหาวิทยาลัย/.test(name) || /university/i.test(name)) return 'university'
+  if (/(วิทยาลัย|วิทยาคม|ศึกษา)$/.test(name)) return 'school'
   return 'club'
 }

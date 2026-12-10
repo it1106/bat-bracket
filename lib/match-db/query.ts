@@ -142,6 +142,16 @@ export class MatchDbReader {
   /** Players whose name contains `text`, or the full name of a nickname
    *  (`aliases`, the site's search aliases) that `text` calls up. Nickname
    *  hits come first. */
+  /** The player with exactly this key, as findPlayer would return it. */
+  playerByKey(provider: string, key: string): PlayerHit | null {
+    const row = this.handle().prepare(`
+      SELECT p.provider, p.player_key AS playerKey, p.display_name AS name, p.club, p.country, p.birth_year AS birthYear,
+        p.profile_club AS profileClub,
+        (SELECT count(*) FROM match_players mp WHERE mp.provider = p.provider AND mp.player_key = p.player_key) AS matches
+      FROM players p WHERE p.provider = ? AND p.player_key = ?`).get(provider, key) as PlayerHit | undefined
+    return row ?? null
+  }
+
   findPlayer(text: string, limit = 10, aliases: Readonly<Record<string, string>> = {}): PlayerHit[] {
     const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
     const q = norm(text)

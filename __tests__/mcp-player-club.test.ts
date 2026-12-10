@@ -80,3 +80,27 @@ test('appUrl null never fetches', async () => {
 test('no BAT player found', async () => {
   expect((await playerClub(reader, { player: 'ไม่มีชื่อนี้', appUrl: 'http://app', fetchImpl: jest.fn(), now })).players).toEqual([])
 })
+
+test('a playerKey finds that exact player', async () => {
+  const r = await playerClub(reader, { player: KEY, appUrl: 'http://app', fetchImpl: app({ club: 'บ้านทองหยอด', checkedAt: 'x' }) as never, now })
+  expect(r.players.map(p => p.playerKey)).toEqual([KEY])
+})
+
+test('candidates are checked in parallel and a slow check gives up in time', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+  try {
+    let started = 0
+    const slow = jest.fn((_u: RequestInfo | URL, init?: RequestInit) => {
+      started++
+      return new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('timeout'))))
+    })
+    const done = playerClub(reader, { player: 'ธนานนท์', appUrl: 'http://app', fetchImpl: slow as never, now })
+    await jest.advanceTimersByTimeAsync(0)
+    expect(started).toBe(2)
+    await jest.advanceTimersByTimeAsync(7_000)
+    const r = await done
+    expect(r.players).toHaveLength(2)
+    expect(r.players[0].note).toMatch(/not checked/)
+    expect(r.players[0].affiliations.length).toBeGreaterThan(0)
+  } finally { jest.useRealTimers() }
+})

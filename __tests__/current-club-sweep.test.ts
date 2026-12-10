@@ -35,7 +35,7 @@ afterEach(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }) }
 
 const entry = (club: string | null, fetchedAt: string): ClubEntry => ({ club, profileUrl: '/p', fetchedAt })
 const ok = (club: string) => jest.fn(async (_k: string, _opts?: object): Promise<RefreshResult> => ({ status: 'fetched', entry: entry(club, now.toISOString()) }))
-const run = (refresh: jest.Mock, extra = {}) => sweepCurrentClubs({ now, file, db, gapMs: 0, refresh: refresh as never, ...extra })
+const run = (refresh: jest.Mock, extra: object = {}) => sweepCurrentClubs({ now, file, db, gapMs: 0, limit: 6, isBatDown: () => false, refresh: refresh as never, ...extra })
 
 test('takes at most 6, missing first then oldest', async () => {
   // Players 0-2 have old entries (0 is oldest); 3-8 have none.
@@ -69,9 +69,9 @@ test('skips players with no match in 12 months', async () => {
   expect(refresh).toHaveBeenCalledTimes(10) // 9 players + the BYE opponent
 })
 
-test('skips entries under 30 days', async () => {
-  for (let i = 0; i < 9; i++) writeClubEntry(key(i), entry('a', daysAgo(29)), file)
-  writeClubEntry(nameToSlug('BYE คน'), entry('a', daysAgo(29)), file)
+test('skips entries under 14 days', async () => {
+  for (let i = 0; i < 9; i++) writeClubEntry(key(i), entry('a', daysAgo(13)), file)
+  writeClubEntry(nameToSlug('BYE คน'), entry('a', daysAgo(13)), file)
   const refresh = ok('a')
   expect(await run(refresh)).toEqual({ refreshed: 0, failed: 0, changed: false })
   expect(refresh).not.toHaveBeenCalled()
@@ -89,4 +89,75 @@ test('changed only when a club differs', async () => {
   writeClubEntry(nameToSlug('BYE คน'), entry('same', daysAgo(40)), file)
   expect((await run(ok('same'))).changed).toBe(false)
   expect((await run(ok('different'))).changed).toBe(true)
+})
+
+test('does nothing while BAT is down or blocking', async () => {
+  const refresh = ok('a')
+  expect(await run(refresh, { isBatDown: () => true })).toEqual({ refreshed: 0, failed: 0, changed: false })
+  expect(refresh).not.toHaveBeenCalled()
+})
+
+test('defaults to 6 players a tick, 5 s apart', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+  try {
+    const refresh = ok('a')
+    const done = sweepCurrentClubs({ now, file, db, refresh: refresh as never, isBatDown: () => false })
+    await jest.advanceTimersByTimeAsync(4_999)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await jest.advanceTimersByTimeAsync(30_000)
+    await done
+    expect(refresh).toHaveBeenCalledTimes(6)
+  } finally { jest.useRealTimers() }
+})
+
+const seedAll = (age: number, except: number[] = []) => {
+  for (let i = 0; i < 9; i++) if (!except.includes(i)) writeClubEntry(key(i), entry('a', daysAgo(age)), file)
+  writeClubEntry(nameToSlug('BYE คน'), entry('a', daysAgo(age)), file)
+}
+
+test('players that fail wait 14 days instead of blocking the queue', async () => {
+  seedAll(40, [0, 1, 2]) // 0-2 never checked, so they come first
+  const failing = new Set([key(0), key(1), key(2)])
+  const refresh = jest.fn(async (k: string, _o?: object): Promise<RefreshResult> =>
+    failing.has(k) ? { status: 'failed', error: 'gone' } : { status: 'fetched', entry: entry('a', now.toISOString()) })
+  await run(refresh)
+  expect(refresh).toHaveBeenCalledTimes(3) // three failures end the tick
+  refresh.mockClear()
+  await run(refresh, { now: new Date(now.getTime() + 60_000) })
+  expect(refresh.mock.calls.map(c => c[0]).filter(k => failing.has(k))).toEqual([])
+  expect(refresh).toHaveBeenCalledTimes(6)
+  refresh.mockClear()
+  await run(refresh, { now: new Date(now.getTime() + SWEEP_MAX_AGE_MS + 60_000), limit: 50 })
+  expect(refresh.mock.calls.map(c => c[0])).toContain(key(0))
+})
+
+test('not_found players also wait their turn', async () => {
+  seedAll(40, [0])
+  const refresh = jest.fn(async (k: string, _o?: object): Promise<RefreshResult> =>
+    k === key(0) ? { status: 'not_found' } : { status: 'fetched', entry: entry('a', now.toISOString()) })
+  await run(refresh, { limit: 1 })
+  expect(refresh.mock.calls[0][0]).toBe(key(0))
+  refresh.mockClear()
+  await run(refresh, { limit: 1 })
+  expect(refresh.mock.calls[0][0]).not.toBe(key(0))
+})
+
+test('a first fill is not a change; only a known club that differs is', async () => {
+  const refresh = ok('ใหม่')
+  expect((await run(refresh)).changed).toBe(false)
+})
+
+test('players with no recorded BAT player id are not swept', async () => {
+  const extra = tournament('T-NOID', 'NoId', '2026-11-05', [match({
+    draw: 'BS U13', winner: 1, dateIso: '2026-11-05', scores: [{ t1: 15, t2: 3 }],
+    team1: [{ name: 'ไม่มี ไอดี', playerId: undefined as unknown as string }], team2: [{ name: 'BYE คน', playerId: '100' }],
+  })])
+  const dbFile = path.join(dir, 'noid.db')
+  writeMatchDb(dbFile, { byProvider: { bat: [extra], bwf: [] }, levels: {}, links: [], sourceVersion: 'sv2' })
+  const db2 = new Database(dbFile, { readonly: true })
+  try {
+    const refresh = ok('a')
+    await run(refresh, { db: db2, limit: 50 })
+    expect(refresh.mock.calls.map(c => c[0])).toEqual([nameToSlug('BYE คน')])
+  } finally { db2.close() }
 })

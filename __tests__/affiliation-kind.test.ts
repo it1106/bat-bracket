@@ -26,6 +26,23 @@ test.each([
   ['แบดมินตันซาตี๋', 'club'],
   ['TANANON BADMINTON CLUB', 'club'],
   ['ชลบุรีแบดมินตันคลับ', 'club'],
+  ['สาธิตประสานมิตร มัธยม', 'school'],
+  ['สาธิตจุฬาลงกรณ์มหาวิทยาลัย', 'school'],
+  ['สาธิตเกษตร', 'school'],
+  ['ร.ร อนุบาลกำแพงเพชร', 'school'],
+  ['อนุบาลกำแพงเพชร', 'school'],
+  ['พิบูลวิทยาลัย', 'school'],
+  ['สามัคคีวิทยาคม', 'school'],
+  ['ปิติศึกษา', 'school'],
+  ['กรุงเทพคริสเตียนวิทยาลัย', 'school'],
+  ['จุฬาลงกรณ์มหาวิทยาลัย', 'university'],
+  ['Malaysia', 'country'],
+  ['Singapore', 'country'],
+  ['Hong Kong', 'country'],
+  ['Team Malaysia', 'country'],
+  ['TEAM INDIA', 'country'],
+  ['Team Lao', 'country'],
+  ['กองทัพอากาศ', 'club'],
 ])('%s is %s', (name, kind) => {
   expect(classifyAffiliation(name)).toBe(kind)
 })

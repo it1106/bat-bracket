@@ -35,7 +35,7 @@ const fetched = (club: string | null, profileUrl = '/player-profile/abc') => jes
 
 test('constants', () => {
   expect(ASK_MAX_AGE_MS).toBe(7 * 86_400_000)
-  expect(SWEEP_MAX_AGE_MS).toBe(30 * 86_400_000)
+  expect(SWEEP_MAX_AGE_MS).toBe(14 * 86_400_000)
 })
 
 test('latest appearance is the newest tournament', () => {
@@ -109,4 +109,26 @@ test('failure keeps the old entry', async () => {
   const r = await refreshCurrentClub(KEY, { now, file, db, fetch })
   expect(r).toEqual({ status: 'failed', error: 'down', entry: old })
   expect(fs.readFileSync(file, 'utf8')).toBe(before)
+})
+
+test('at most 2 BAT lookups run at once per worker', async () => {
+  const { refreshCurrentClub, MAX_CONCURRENT_LOOKUPS } = await import('@/lib/current-club/refresh')
+  expect(MAX_CONCURRENT_LOOKUPS).toBe(2)
+  let running = 0, peak = 0
+  const release: Array<() => void> = []
+  const slow = jest.fn(() => {
+    running++; peak = Math.max(peak, running)
+    return new Promise<{ club: string | null; profileUrl: string }>(r => release.push(() => { running--; r({ club: 'x', profileUrl: '/player-profile/x' }) }))
+  })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'club-cap-'))
+  const file = path.join(dir, 'c.json')
+  for (const k of ['a', 'b', 'c']) writeClubEntry(k, { club: 'old', profileUrl: '/player-profile/' + k, fetchedAt: '2020-01-01T00:00:00Z' }, file)
+  const all = ['a', 'b', 'c'].map(k => refreshCurrentClub(k, { file, fetch: slow as never }))
+  await new Promise(r => setImmediate(r))
+  expect(running).toBe(2)
+  while (release.length) { release.shift()!(); await new Promise(r => setImmediate(r)) }
+  await Promise.all(all)
+  expect(peak).toBe(2)
+  expect(slow).toHaveBeenCalledTimes(3)
+  fs.rmSync(dir, { recursive: true, force: true })
 })
