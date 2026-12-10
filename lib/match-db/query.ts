@@ -94,6 +94,14 @@ export class MatchDbReader {
     if (this.db) { this.db.close(); this.db = null }
   }
 
+  /** player_key → birth year, for one provider's players whose year is known. */
+  birthYears(provider: string): Map<string, number> {
+    const rows = this.handle()
+      .prepare('SELECT player_key AS k, birth_year AS y FROM players WHERE provider = ? AND birth_year IS NOT NULL')
+      .all(provider) as Array<{ k: string; y: number }>
+    return new Map(rows.map(r => [r.k, r.y]))
+  }
+
   describeSchema(): SchemaDescription {
     const db = this.handle()
     const meta = Object.fromEntries(

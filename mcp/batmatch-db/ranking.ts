@@ -219,6 +219,19 @@ function memberMatching(e: RankingEntry, query: string, terms: string[]): Rankin
   return null
 }
 
+/** Age limit of a category key ("U15|m|s" → 15); null for open. */
+export function ageLimit(key: string): number | null {
+  const m = key.match(/^U(\d+)\|/)
+  return m ? parseInt(m[1], 10) : null
+}
+
+/** Junior categories go by year of birth: in year `year`, U-N keeps players
+ *  for whom year − birth year < N (U15 in 2027: born 2013 or later). */
+export function eligibleIn(key: string, year: number, birthYear: number): boolean {
+  const n = ageLimit(key)
+  return n === null || year - birthYear < n
+}
+
 export interface RankingOptions {
   provider?: Provider
   category?: string
@@ -230,6 +243,19 @@ export interface RankingOptions {
   /** Base URL of the running app, for fetching a missing detail. Null: never fetch. */
   appUrl?: string | null
   fetchImpl?: typeof fetch
+  /** Birth year of a ranked player by provider and slug; null when unknown. */
+  birthYear?: (provider: Provider, slug: string) => number | null
+}
+
+type Eligibility = 'eligible' | 'aged_out' | 'unknown'
+
+/** A board entry's standing in `year`: aged out when any member is past the
+ *  category's age limit, unknown when a member's birth year is not known. */
+function eligibility(opts: RankingOptions, provider: Provider, e: RankingEntry, key: string, year: number): { status: Eligibility; birthYears: Array<number | null> } {
+  const years = membersOf(e).map((m) => opts.birthYear?.(provider, m.slug) ?? null)
+  if (ageLimit(key) === null) return { status: 'eligible', birthYears: years }
+  if (years.some((y) => y !== null && !eligibleIn(key, year, y))) return { status: 'aged_out', birthYears: years }
+  return { status: years.some((y) => y === null) ? 'unknown' : 'eligible', birthYears: years }
 }
 
 interface Located {
@@ -281,19 +307,26 @@ async function projectEntry(provider: Provider, e: RankingEntry, key: string, fr
   return { points: round(Math.max(0, e.points - (totalOn(cs, fromDay) - totalOn(cs, onDay)))), known: true }
 }
 
-interface Projected { entry: RankingEntry; points: number; known: boolean }
+interface Projected { entry: RankingEntry; points: number; known: boolean; eligibility: Eligibility; birthYears: Array<number | null> }
 
-async function projectBoard(provider: Provider, ev: RankingEvent, fromDay: string, onDay: string,
-  override?: { entry: RankingEntry; member: RankingPlayer; detail: RankingPlayerDetail }): Promise<Projected[]> {
+/** The board on `onDay`: entries still eligible that year (or of unknown
+ *  age), by projected points; and those who will have aged out. */
+async function projectBoard(opts: RankingOptions, provider: Provider, ev: RankingEvent, fromDay: string, onDay: string,
+  override?: { entry: RankingEntry; member: RankingPlayer; detail: RankingPlayerDetail }): Promise<{ ranked: Projected[]; agedOut: Projected[] }> {
   const key = categoryKey(ev.eventName)!
-  const out: Projected[] = []
+  const year = parseInt(onDay.slice(0, 4), 10)
+  const all: Projected[] = []
   for (const e of ev.entries) {
     const p = await projectEntry(provider, e, key, fromDay, onDay, override && override.entry === e ? override : undefined)
-    out.push({ entry: e, ...p })
+    const el = eligibility(opts, provider, e, key, year)
+    all.push({ entry: e, ...p, eligibility: el.status, birthYears: el.birthYears })
   }
   // Stable: equal points keep today's order.
-  return out.sort((a, b) => b.points - a.points || a.entry.rank - b.entry.rank)
+  all.sort((a, b) => b.points - a.points || a.entry.rank - b.entry.rank)
+  return { ranked: all.filter((p) => p.eligibility !== 'aged_out'), agedOut: all.filter((p) => p.eligibility === 'aged_out') }
 }
+
+const born = (p: Projected) => (p.birthYears.some((y) => y !== null) ? { born: p.birthYears.length === 1 ? p.birthYears[0] : p.birthYears } : {})
 
 const boardRow = (e: RankingEntry) => ({
   rank: e.rank, players: entryNames(e), club: e.clubs?.join(' / ') ?? e.club, points: e.points, tournaments: e.tournaments,
@@ -307,7 +340,10 @@ function checkAsOf(asOf: string | undefined): string | undefined {
 }
 
 const ASSUMPTIONS = 'Projections assume no new results, weekly publication on Tuesdays and a 52-week window with the best '
-  + `${TOP_N} results counting. Competitors without a cached ranking detail keep their current points.`
+  + `${TOP_N} results counting. Competitors without a cached ranking detail keep their current points. Junior categories go `
+  + 'by year of birth: in a projected year Y, U-N keeps players with Y − birth year < N (U15 in 2027: born 2013 or later); '
+  + 'older players are listed as agedOut, players of unknown birth year are kept and flagged. Players moving up bring only '
+  + 'the results already credited to this category.'
 
 // ── The tool ────────────────────────────────────────────────────────────────
 
@@ -327,12 +363,15 @@ export async function getRanking(opts: RankingOptions): Promise<unknown> {
         const base = { provider, category: categoryLabel(categoryKey(ev.eventName)!), eventName: ev.eventName,
           publishDate: fromDay, entriesTotal: ev.entries.length }
         if (!asOf) { boards.push({ ...base, entries: ev.entries.slice(0, limit).map(boardRow) }); continue }
-        const projected = await projectBoard(provider, ev, fromDay, asOf)
+        const { ranked, agedOut } = await projectBoard(opts, provider, ev, fromDay, asOf)
         boards.push({
-          ...base, asOf, projectedWithDetail: projected.filter((p) => p.known).length,
-          entries: projected.slice(0, limit).map((p, i) => ({
-            projectedRank: i + 1, ...boardRow(p.entry), projectedPoints: p.points, ...(p.known ? {} : { projectionKnown: false }),
+          ...base, asOf, projectedWithDetail: ranked.filter((p) => p.known).length + agedOut.filter((p) => p.known).length,
+          agedOutCount: agedOut.length, birthYearUnknown: ranked.filter((p) => p.eligibility === 'unknown').length,
+          entries: ranked.slice(0, limit).map((p, i) => ({
+            projectedRank: i + 1, ...boardRow(p.entry), ...born(p), projectedPoints: p.points,
+            ...(p.known ? {} : { projectionKnown: false }), ...(p.eligibility === 'unknown' ? { birthYearUnknown: true } : {}),
           })),
+          agedOut: agedOut.filter((p) => p.entry.rank <= limit * 2).map((p) => ({ rank: p.entry.rank, players: entryNames(p.entry), ...born(p), points: p.entry.points })),
         })
       }
     }
@@ -414,17 +453,26 @@ export async function getRanking(opts: RankingOptions): Promise<unknown> {
         : d))
       row.deductionsUntil = horizon
       if (asOf) {
-        const projected = await projectBoard(loc.provider, loc.event, fromDay, asOf, { entry: loc.entry, member: loc.member, detail })
-        const at = projected.findIndex((p) => p.entry === loc.entry)
-        const me = projected[at]
-        const neighbour = (p: Projected, i: number) => ({
-          projectedRank: i + 1, players: entryNames(p.entry), rankNow: p.entry.rank, pointsNow: p.entry.points,
-          projectedPoints: p.points, ...(p.known ? {} : { projectionKnown: false }),
-        })
-        row.projection = {
-          asOf, points: me.points, change: round(me.points - loc.entry.points), rank: at + 1, rankNow: loc.entry.rank,
-          competitorsWithDetail: projected.filter((p) => p.known).length, competitorsTotal: projected.length,
-          around: projected.slice(Math.max(0, at - 3), at + 4).map((p) => neighbour(p, projected.indexOf(p))),
+        const { ranked, agedOut } = await projectBoard(opts, loc.provider, loc.event, fromDay, asOf, { entry: loc.entry, member: loc.member, detail })
+        const mine = agedOut.find((p) => p.entry === loc.entry)
+        if (mine) {
+          row.projection = {
+            asOf, eligible: false, ...born(mine), points: mine.points,
+            note: `Aged out: ${categoryLabel(key)} in ${asOf.slice(0, 4)} is for players born ${parseInt(asOf.slice(0, 4), 10) - ageLimit(key)! + 1} or later.`,
+          }
+        } else {
+          const at = ranked.findIndex((p) => p.entry === loc.entry)
+          const me = ranked[at]
+          const neighbour = (p: Projected, i: number) => ({
+            projectedRank: i + 1, players: entryNames(p.entry), ...born(p), rankNow: p.entry.rank, pointsNow: p.entry.points,
+            projectedPoints: p.points, ...(p.known ? {} : { projectionKnown: false }), ...(p.eligibility === 'unknown' ? { birthYearUnknown: true } : {}),
+          })
+          row.projection = {
+            asOf, ...(me.eligibility === 'unknown' ? { birthYearUnknown: true } : {}), points: me.points, change: round(me.points - loc.entry.points),
+            rank: at + 1, rankNow: loc.entry.rank, agedOutAhead: agedOut.filter((p) => p.entry.rank < loc.entry.rank).length,
+            competitorsWithDetail: ranked.filter((p) => p.known).length, competitorsTotal: ranked.length,
+            around: ranked.slice(Math.max(0, at - 3), at + 4).map((p) => neighbour(p, ranked.indexOf(p))),
+          }
         }
       }
     }

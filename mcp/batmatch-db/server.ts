@@ -23,6 +23,22 @@ export function serverDbPath(): string {
   return process.env.BATMATCH_DB || path.resolve(__dirname, '..', '..', '.cache', 'batmatch.db')
 }
 
+/** Birth years from the match DB (players.player_key is the ranking slug),
+ *  loaded once per provider per call. A DB that cannot be read means unknown. */
+function birthYearLookup(reader: MatchDbReader): (provider: 'bat' | 'bwf', slug: string) => number | null {
+  const maps = new Map<string, Map<string, number>>()
+  return (provider, slug) => {
+    let m = maps.get(provider)
+    if (!m) {
+      try { m = reader.birthYears(provider) } catch { m = new Map() }
+      maps.set(provider, m)
+    }
+    let decoded = slug
+    try { decoded = decodeURIComponent(slug) } catch { /* keep */ }
+    return m.get(slug) ?? m.get(decoded) ?? m.get(encodeURIComponent(decoded)) ?? null
+  }
+}
+
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 
 async function run(fn: () => unknown | Promise<unknown>): Promise<ToolResult> {
@@ -116,6 +132,8 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
       + 'ahead). Give as_of (YYYY-MM-DD) for the projected points and rank on that date, with the players around them. '
       + 'Rankings count the best 10 results over 52 weeks; projections assume no new results, and competitors without a '
       + 'cached ranking detail keep their current points (competitorsWithDetail says how many were projected). '
+      + 'A projection into a later year applies junior age limits by year of birth (U15 in 2027: born 2013 or later): '
+      + 'older players drop off the board and are listed under agedOut. '
       + 'Categories use the BAT labels: BS/GS/BD/GD/XD with an age group (BS U15, XD U13), or MS/WS/MD/WD/XD for open. '
       + 'Players are found by registered name (Thai on BAT, English on BWF) or a nickname the site knows (e.g. "Ren").',
     inputSchema: {
@@ -128,7 +146,7 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
     annotations: { ...READ_ONLY, idempotentHint: false, openWorldHint: true },
   }, (args) => run(() => getRanking({
     player: args.player, category: args.category, provider: args.provider, asOf: args.as_of, limit: args.limit,
-    aliases: aliasStore.list(), appUrl,
+    aliases: aliasStore.list(), appUrl, birthYear: birthYearLookup(reader),
   })))
 
   return server

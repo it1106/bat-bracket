@@ -7,7 +7,7 @@ import { writeMatchDb } from '@/lib/match-db/build'
 import { MatchDbReader } from '@/lib/match-db/query'
 import { createBatmatchDbServer } from '@/mcp/batmatch-db/server'
 import {
-  categoryKey, categoryLabel, contributionsFor, deductionSchedule, dropsOn, publishDateIso, totalOn,
+  categoryKey, categoryLabel, contributionsFor, deductionSchedule, dropsOn, eligibleIn, getRanking, publishDateIso, setRankingDir, totalOn,
 } from '@/mcp/batmatch-db/ranking'
 import type { Ranking, RankingPlayerDetail, RankingPlayerTournament } from '@/lib/types'
 import { fixtureInputs } from '../fixtures/matchDbFixtures'
@@ -29,6 +29,15 @@ describe('categoryKey', () => {
 
   test('labels keys the BAT way', () => {
     expect(['U15|m|s', 'U13|w|d', 'U17|x|d', 'OPEN|m|s', 'OPEN|w|d'].map(categoryLabel)).toEqual(['BS U15', 'GD U13', 'XD U17', 'MS', 'WD'])
+  })
+})
+
+describe('age limits', () => {
+  test('junior categories go by year of birth', () => {
+    expect(eligibleIn('U15|m|s', 2027, 2012)).toBe(false)
+    expect(eligibleIn('U15|m|s', 2027, 2013)).toBe(true)
+    expect(eligibleIn('U15|m|s', 2026, 2012)).toBe(true)
+    expect(eligibleIn('OPEN|m|s', 2027, 1990)).toBe(true)
   })
 })
 
@@ -189,5 +198,41 @@ describe('get_ranking tool', () => {
     const r = json(await call({ player: 'ผู้เล่น' }))
     expect(r.ambiguous).toBe(true)
     expect(r.candidates).toHaveLength(2)
+  })
+})
+
+describe('age-out in projections', () => {
+  let dir: string
+  const born: Record<string, number> = { [slug('ผู้เล่น หนึ่ง')]: 2012, [slug(REN)]: 2013, [slug('คู่ เอ')]: 2012 }
+  const birthYear = (_p: 'bat' | 'bwf', s: string) => born[s] ?? null
+  beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ranking-age-')); writeCaches(dir); setRankingDir(path.join(dir, 'players')) })
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  test('a board in the next year drops players past the age limit', async () => {
+    const r = await getRanking({ category: 'BS U15', asOf: '2027-01-05', appUrl: null, birthYear }) as any
+    const b = r.boards[0]
+    expect(b.entries.map((e: any) => [e.projectedRank, e.players[0], e.born ?? null, e.birthYearUnknown ?? false])).toEqual([
+      [1, REN, 2013, false], [2, 'ผู้เล่น สาม', null, true],   // 14500 − 900 on 22 Dec = 13600 > 13000
+    ])
+    expect(b.agedOut).toEqual([expect.objectContaining({ rank: 1, players: ['ผู้เล่น หนึ่ง'], born: 2012 })])
+    expect(b.agedOutCount).toBe(1)
+  })
+
+  test('the same year keeps everyone', async () => {
+    const r = await getRanking({ category: 'BS U15', asOf: '2026-12-29', appUrl: null, birthYear }) as any
+    expect(r.boards[0].agedOutCount).toBe(0)
+  })
+
+  test('a player who ages out is told so; one who stays counts those gone ahead', async () => {
+    const one = await getRanking({ player: 'ผู้เล่น หนึ่ง', category: 'BS U15', asOf: '2027-01-05', appUrl: null, birthYear }) as any
+    expect(one.rankings[0].projection).toMatchObject({ eligible: false, born: 2012 })
+    const ren = await getRanking({ player: REN, category: 'BS U15', asOf: '2027-01-05', appUrl: null, birthYear }) as any
+    expect(ren.rankings[0].projection).toMatchObject({ rank: 1, rankNow: 2, agedOutAhead: 1, points: 13600 })
+  })
+
+  test('a doubles pairing ages out when either player does', async () => {
+    const r = await getRanking({ category: 'BD U15', asOf: '2027-01-05', appUrl: null, birthYear }) as any
+    expect(r.boards[0].entries).toEqual([])
+    expect(r.boards[0].agedOut[0].born).toEqual([2013, 2012])
   })
 })
