@@ -185,3 +185,10 @@ test('no history keeps the old shape', async () => {
   await run(create)
   expect(bodies[0].messages.map(m => m.role)).toEqual(['system', 'user'])
 })
+
+test('a question may take up to ten rounds', async () => {
+  const steps = Array.from({ length: 9 }, () => toolCall('query', '{}'))
+  const { create } = scripted(...steps, answer('ten rounds'))
+  const result = await run(create)
+  expect(result).toMatchObject({ outcome: 'answered', text: expect.stringContaining('ten rounds'), rounds: 10 })
+})

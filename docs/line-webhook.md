@@ -11,7 +11,7 @@ In DM mode, any other `!bat <question>` (Thai or English) is answered by an LLM 
   - The webhook returns 200 at once and shows LINE's typing indicator.
   - It answers in the background with the LINE reply API (never push).
 - **Limits.**
-  - 6 model rounds, 45 s in total and 4,000 tokens per completion.
+  - 10 model rounds, 45 s in total and 4,000 tokens per completion.
   - Tool results are cut at 12,000 characters, and replies at 1,800 characters plus a BatMatch link.
   - Questions are capped at 500 characters.
   - At most 2 questions run at once per PM2 worker; beyond that the bot replies "busy".

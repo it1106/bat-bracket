@@ -4,7 +4,7 @@ import type { MemoryTurn } from './memory'
 import type { ToolBridge } from './mcp-tools'
 
 export const FALLBACK_TEXT = 'ขออภัย ตอบคำถามนี้ไม่ได้ตอนนี้ / Sorry, I couldn\'t answer that right now. https://batmatch.app'
-export const MAX_ROUNDS = 6
+export const MAX_ROUNDS = 10
 export const FREE_FORM_TIMEOUT_MS = 45_000
 // Reasoning models count their reasoning against this cap, and SQL with long
 // URL-encoded player keys is long: 800 cut tool-call arguments off mid-string.
