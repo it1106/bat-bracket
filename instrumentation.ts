@@ -275,9 +275,16 @@ export async function register() {
       const deps = buildDefaultDeps()
       const port = process.env.PORT || '3000'
       const origin = `http://127.0.0.1:${port}`
+      // A club change found overnight waits here for the first daytime rebuild.
+      let clubsChangedSinceRebuild = false
       const tick = async () => {
         if (!amLeader) return
         try {
+          // Profile clubs of active BAT players, about monthly (6 per tick).
+          // Runs around the clock, the quiet window included.
+          const { sweepCurrentClubs } = await import('./lib/current-club/refresh')
+          const clubs = await sweepCurrentClubs().catch(() => ({ changed: false }))
+          if (clubs.changed) clubsChangedSinceRebuild = true
           const h = getBangkokHour()
           if (h >= 0 && h < 8) {
             console.log('[discovery] quiet window, skipping')
@@ -288,9 +295,6 @@ export async function register() {
           // the list or a level rebuilds below, even with no tournament in play.
           const { refreshUpcomingBatEvents } = await import('./lib/upcoming/refresh')
           const upcoming = await refreshUpcomingBatEvents().catch(() => ({ changed: false }))
-          // Profile clubs of active BAT players, about monthly (6 per tick).
-          const { sweepCurrentClubs } = await import('./lib/current-club/refresh')
-          const clubs = await sweepCurrentClubs().catch(() => ({ changed: false }))
           // Pin any tournament that has just finished (every match-day now in
           // the past) and rebuild the player index, so completed events appear
           // in profiles and leaderboards without waiting for a redeploy. This
@@ -303,7 +307,7 @@ export async function register() {
           }
           // Straight away when a tournament finishes; otherwise at most hourly
           // while one is in play (see lib/index-rebuild-policy).
-          if (upcoming.changed || clubs.changed || shouldRebuildIndex({
+          if (upcoming.changed || clubsChangedSinceRebuild || shouldRebuildIndex({
             newlyFinished: newlyPinned.length,
             liveTournaments: activeData.size,
             lastRebuildAt: lastIndexRebuildAt,
@@ -311,6 +315,7 @@ export async function register() {
           })) {
             const result = await rebuildAll({ ensureDay: makeOriginDayFetcher(origin), activeData })
             lastIndexRebuildAt = Date.now()
+            clubsChangedSinceRebuild = false
             console.log(`[auto-rebuild] player index rebuilt: ${JSON.stringify(result)}`)
           }
           // Newly-pinned tournaments: preload their stats so the first user

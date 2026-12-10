@@ -93,7 +93,7 @@ Ed chose **both**: 1 keeps answers fresh, 2 keeps the whole DB close behind.
   hash, so a newly fetched club triggers a rebuild like a new birth year does.
   `find_player` returns `profileClub` alongside `club`.
 
-- **Monthly sweep.** On each discovery tick (every 15 min, not 00:00–08:00,
+- **Monthly sweep.** On each discovery tick (every 15 min, around the clock — Ed asked for the quiet window too,
   leader worker only), after the existing work, refresh up to 6 players: BAT
   players with a match in the last 12 months whose cached club is missing or
   older than 30 days, oldest first, one at a time with a 1 s gap, through the
