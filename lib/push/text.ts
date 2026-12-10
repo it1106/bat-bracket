@@ -131,7 +131,7 @@ export function publicationPayload(pub: Publication, lang: Lang, minuteKey: stri
   return {
     title,
     body: [pub.tournamentName, list].filter(Boolean).join(' · '),
-    url: `/?tournament=${pub.tournamentId}`,
+    url: `/?tournament=${pub.tournamentId}${pub.kind === 'bracket' ? '&view=bracket' : ''}`,
     tag: pub.kind === 'tournament' ? `pub:t:${pub.tournamentId}` : `pub:${letter}:${pub.tournamentId}:${minuteKey}`,
   }
 }

@@ -181,10 +181,11 @@ describe('publicationPayload', () => {
     expect(p.tag).toBe(`pub:t:${TID}`)
   })
 
-  it('names the draws that are out', () => {
+  it('names the draws that are out, and opens the Bracket view', () => {
     const p = publicationPayload(pub({ items: ['BS U15', 'GS U15'] }), 'en', MINUTE)
     expect(p.title).toBe('Draws are out')
     expect(p.body).toBe('THE MALL 2026 · BS U15, GS U15')
+    expect(p.url).toBe(`/?tournament=${TID}&view=bracket`)
     expect(p.tag).toBe(`pub:b:${TID}:${MINUTE}`)
   })
 
@@ -199,6 +200,7 @@ describe('publicationPayload', () => {
     const p = publicationPayload(pub({ kind: 'schedule', items: ['2026-10-20', '2026-11-01'] }), 'en', MINUTE)
     expect(p.title).toBe('Schedule published')
     expect(p.body).toBe('THE MALL 2026 · 20 Oct, 1 Nov')
+    expect(p.url).toBe(`/?tournament=${TID}`)
     expect(p.tag).toBe(`pub:s:${TID}:${MINUTE}`)
   })
 
