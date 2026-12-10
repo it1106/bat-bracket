@@ -189,7 +189,7 @@ test('group mode does not enable the expanded DM command set', async () => {
 
 test('DM mode ignores other users, unsupported commands and malformed or inactive events', async () => {
   enableDm()
-  expect((await send([null, dm('!bat ranking BS U17', `U${'c'.repeat(32)}`), dm('!bat ranking ZZ U17'),
+  expect((await send([null, dm('!bat ranking ZZ U17'),
     dm('!bat ranking BS U15 extra'), { ...dm(), mode: 'standby' },
     { ...dm(), source: { type: 'user' } }, { ...dm(), source: { type: 'user', userId: 42 } },
     { ...dm(), source: { ...dm().source, groupId } },
@@ -337,11 +337,48 @@ test('group mode never reaches the LLM', async () => {
   expect(reply).not.toHaveBeenCalled()
 })
 
-test('other DM user is ignored', async () => {
+test('an unknown DM sender gets only their own user ID', async () => {
   enableFreeForm()
-  await send([dm('!bat who are you', `U${'c'.repeat(32)}`)])
+  const stranger = `U${'c'.repeat(32)}`
+  await send([dm('!bat who are you', stranger)])
   await __settleLineWorkForTesting()
   expect(answerMock).not.toHaveBeenCalled()
+  expect(loadingCalls()).toHaveLength(0)
+  expect(replies()).toHaveLength(1)
+  expect(replies()[0].messages[0].text).toContain(stranger)
+  expect(replies()[0].messages[0].text).not.toContain(userId)
+})
+
+test('an unknown sender gets the ID once per 10 minutes', async () => {
+  enableDm()
+  const stranger = `U${'f'.repeat(32)}`
+  await send([dm('hi', stranger)])
+  await send([{ ...dm('hi again', stranger), webhookEventId: 'evt-2' }])
+  await __settleLineWorkForTesting()
+  expect(replies()).toHaveLength(1)
+})
+
+test('a sticker from an unknown sender also gets the ID', async () => {
+  enableDm()
+  const stranger = `U${'9'.repeat(32)}`
+  await send([{ ...dm(undefined, stranger), message: { type: 'sticker' }, webhookEventId: 'evt-sticker' }])
+  expect(replies()[0].messages[0].text).toContain(stranger)
+})
+
+test('no ID reply in a group, a room, or when DMs are off', async () => {
+  enableBoth()
+  const stranger = `U${'8'.repeat(32)}`
+  await send([gm('hello', stranger, `C${'7'.repeat(32)}`),
+    { ...dm('hi', stranger), source: { type: 'room', roomId: 'r', userId: stranger }, webhookEventId: 'evt-room' }])
+  process.env.LINE_ALLOWED_USER_ID = 'invalid'
+  await send([{ ...dm('hi', `U${'6'.repeat(32)}`), webhookEventId: 'evt-off' }])
+  await __settleLineWorkForTesting()
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('an unknown sender with a malformed user ID gets nothing', async () => {
+  enableDm()
+  await send([{ ...dm('hi', 'not-an-id'), webhookEventId: 'evt-bad' }])
   expect(reply).not.toHaveBeenCalled()
 })
 
@@ -508,12 +545,14 @@ test('both mode ignores other groups', async () => {
   expect(replies()).toHaveLength(0)
 })
 
-test('both mode ignores other DM users', async () => {
+test('both mode gives other DM users only their ID', async () => {
   enableBoth()
-  await send([dm('!bat hi', otherUser)])
+  const stranger = `U${'5'.repeat(32)}` // fresh ID: the 10-minute window is per worker and outlives a test
+  await send([dm('!bat hi', stranger)])
   await settle()
   expect(answerMock).not.toHaveBeenCalled()
-  expect(replies()).toHaveLength(0)
+  expect(replies()).toHaveLength(1)
+  expect(replies()[0].messages[0].text).toContain(stranger)
 })
 
 test('group mode never answers free-form', async () => {

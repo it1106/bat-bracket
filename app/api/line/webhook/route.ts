@@ -31,6 +31,19 @@ const TOO_LONG = 'Please keep questions under 500 characters.'
 const BUSY = 'BatMatch is busy, try again in a minute.'
 const UNAVAILABLE = 'BatMatch rankings are temporarily unavailable. https://batmatch.app/leaderboards'
 const recentEvents = new Map<string, number>()
+/** Unknown DM senders told their ID, so a chatty one gets it once per window. */
+const idReplies = new Map<string, number>()
+const ID_REPLY_MS = 10 * 60_000
+const MAX_ID_REPLIES = 1000
+const idReply = (userId: string) =>
+  `LINE user ID ของคุณ:\n${userId}\n\nส่ง ID นี้ให้ผู้ดูแล BatMatch เพื่อขอใช้งาน\n(Your LINE user ID. Send it to the BatMatch admin to get access.)`
+
+function claimIdReply(userId: string, now = Date.now()): boolean {
+  for (const [id, until] of Array.from(idReplies)) if (until <= now) idReplies.delete(id)
+  if (idReplies.has(userId) || idReplies.size >= MAX_ID_REPLIES) return false
+  idReplies.set(userId, now + ID_REPLY_MS)
+  return true
+}
 
 const lineEvent = z.object({
   type: z.string(), mode: z.string().optional(),
@@ -208,7 +221,18 @@ export async function POST(request: Request): Promise<Response> {
     const isDm = dmEnabled && source?.type === 'user' && sender !== undefined && users.has(sender) &&
       source.groupId === undefined && source.roomId === undefined
     const isGroup = group !== undefined && source?.type === 'group' && source.groupId === group
-    if (!(isDm || isGroup) || event.mode !== 'active' || event.type !== 'message' ||
+    if (!isDm && !isGroup) {
+      // A 1:1 sender who is not on the list gets their own user ID, so they
+      // can ask to be added. Never in a group or room, never the bot's answers.
+      if (dmEnabled && source?.type === 'user' && sender && USER_ID.test(sender) &&
+        source.groupId === undefined && source.roomId === undefined && event.mode === 'active' &&
+        event.type === 'message' && event.replyToken && event.webhookEventId &&
+        claimEvent(event.webhookEventId) && claimIdReply(sender)) {
+        await replyToLine(token, event.replyToken, idReply(sender))
+      }
+      continue
+    }
+    if (event.mode !== 'active' || event.type !== 'message' ||
       event.message?.type !== 'text' || !event.replyToken || !event.webhookEventId) continue
     const raw = event.message.text?.trim() ?? ''
     const text = isDm && raw && !HAS_PREFIX.test(raw) ? `!bat ${raw}` : raw
