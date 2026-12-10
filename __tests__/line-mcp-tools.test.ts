@@ -53,3 +53,31 @@ test('bad arguments return an error result', async () => {
   expect(await bridge.call('get_ranking', '{not json')).toMatch(/^Error:/)
   expect(await bridge.call('nope', '{}')).toMatch(/^Error:/)
 })
+
+test('finds the database under the working directory when bundled', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'batmatch-line-cwd-'))
+  fs.mkdirSync(path.join(root, '.cache', 'players'), { recursive: true })
+  fs.copyFileSync(path.join(rankingDir, 'ranking-bat.json'), path.join(root, '.cache', 'players', 'ranking-bat.json'))
+  const saved = process.env.BATMATCH_DB
+  delete process.env.BATMATCH_DB
+  jest.spyOn(process, 'cwd').mockReturnValue(root)
+  try {
+    bridge = await openBatmatchTools()
+    expect(await bridge.call('get_ranking', '{"category":"BS U15","provider":"bat"}')).toContain('Fixture Player')
+    expect(await bridge.call('describe_schema', '{}')).toContain(path.join(root, '.cache', 'batmatch.db'))
+  } finally {
+    jest.restoreAllMocks()
+    if (saved !== undefined) process.env.BATMATCH_DB = saved
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('closing the bridge closes the database handle', async () => {
+  const { MatchDbReader } = await import('@/lib/match-db/query')
+  const close = jest.spyOn(MatchDbReader.prototype, 'close')
+  bridge = await open()
+  await bridge.close()
+  bridge = undefined
+  expect(close).toHaveBeenCalledTimes(1)
+  close.mockRestore()
+})

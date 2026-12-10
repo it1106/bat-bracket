@@ -2,8 +2,10 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions'
-import { createBatmatchDbServer, serverDbPath } from '@/mcp/batmatch-db/server'
+import { createBatmatchDbServer } from '@/mcp/batmatch-db/server'
+import { liveSchedulePath } from '@/lib/match-db/live'
 import { MatchDbReader } from '@/lib/match-db/query'
+import { matchDbPath } from '@/lib/match-db/schema'
 
 export const TOOL_RESULT_MAX_CHARS = 12_000
 const TOOL_TIMEOUT_MS = 10_000
@@ -19,16 +21,25 @@ export type ToolBridge = {
 /** The BatMatch MCP server, in-process, exposed as chat-completion function tools.
  *  The model reaches only these read-only tools. */
 export async function openBatmatchTools(opts: { dbFile?: string; rankingDir?: string; maxResultChars?: number } = {}): Promise<ToolBridge> {
-  const dbFile = opts.dbFile ?? serverDbPath()
+  // matchDbPath(), not the MCP server's serverDbPath(): inside the Next build
+  // __dirname points into .next/server, so every path is derived from dbFile here.
+  const dbFile = opts.dbFile ?? matchDbPath()
+  const dataDir = path.dirname(dbFile)
   const maxChars = opts.maxResultChars ?? TOOL_RESULT_MAX_CHARS
-  const server = createBatmatchDbServer(new MatchDbReader(dbFile), {
-    rankingDir: opts.rankingDir ?? path.join(path.dirname(dbFile), 'players'),
+  const reader = new MatchDbReader(dbFile)
+  const server = createBatmatchDbServer(reader, {
+    liveFile: liveSchedulePath(dbFile),
+    aliasFile: path.join(dataDir, 'search-aliases.json'),
+    rankingDir: opts.rankingDir ?? path.join(dataDir, 'players'),
   })
   const client = new Client({ name: 'batmatch-line-free-form', version: '1.0.0' })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   await server.connect(serverTransport)
   await client.connect(clientTransport, { timeout: TOOL_TIMEOUT_MS })
-  const close = async () => { await Promise.allSettled([client.close(), server.close()]) }
+  const close = async () => {
+    await Promise.allSettled([client.close(), server.close()])
+    try { reader.close() } catch { /* already closed */ }
+  }
 
   let listed
   try { listed = await client.listTools(undefined, { timeout: TOOL_TIMEOUT_MS }) } catch (err) { await close(); throw err }

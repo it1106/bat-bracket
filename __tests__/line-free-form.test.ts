@@ -122,3 +122,25 @@ test('system prompt carries the date', () => {
   expect(prompt).toContain('2026-12-11')
   expect(prompt).toContain('unofficial')
 })
+
+test('time limit also stops tool calls', async () => {
+  const calls = [1, 2, 3].map(i => ({ id: `t${i}`, type: 'function' as const, function: { name: 'find_player', arguments: '{}' } }))
+  const { create } = scripted(completion({ tool_calls: calls }), answer('late'))
+  const tools = fakeTools()
+  tools.call.mockImplementation(() => new Promise(r => setTimeout(() => r('slow'), 40)))
+  const result = await run(create, tools, { timeoutMs: 20 })
+  expect(tools.call).toHaveBeenCalledTimes(1)
+  expect(result.outcome).toBe('timeout')
+  expect(result.text).toBe(FALLBACK_TEXT)
+})
+
+test('at most four tool calls run per round', async () => {
+  const calls = [1, 2, 3, 4, 5, 6].map(i => ({ id: `t${i}`, type: 'function' as const, function: { name: 'find_player', arguments: '{}' } }))
+  const { create, bodies } = scripted(completion({ tool_calls: calls }), answer('ok'))
+  const tools = fakeTools()
+  await run(create, tools)
+  expect(tools.call).toHaveBeenCalledTimes(4)
+  const toolMsgs = bodies[1].messages.filter(m => m.role === 'tool') as Array<{ tool_call_id: string; content: string }>
+  expect(toolMsgs.map(m => m.tool_call_id)).toEqual(['t1', 't2', 't3', 't4', 't5', 't6'])
+  expect(toolMsgs.slice(4).map(m => m.content)).toEqual(['Error: too many tool calls in one step', 'Error: too many tool calls in one step'])
+})

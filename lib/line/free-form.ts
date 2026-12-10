@@ -7,6 +7,8 @@ export const MAX_ROUNDS = 6
 export const FREE_FORM_TIMEOUT_MS = 45_000
 const MAX_TOKENS = 800
 const REPLY_MAX_CHARS = 1_800
+const MAX_CALLS_PER_ROUND = 4
+const TOO_MANY_CALLS = 'Error: too many tool calls in one step'
 const SITE = 'https://batmatch.app'
 
 export type FreeFormResult = {
@@ -29,6 +31,14 @@ export function buildSystemPrompt(now: Date): string {
   ].join('\n')
 }
 
+/** Rejects when the signal aborts, so a slow tool call can't outlast the time limit. */
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason)
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+}
+
 function finish(content: string): string {
   const body = content.trim().slice(0, REPLY_MAX_CHARS).trim()
   return body.includes('batmatch.app') ? body : `${body}\n${SITE}`
@@ -47,6 +57,8 @@ export async function answerFreeForm(question: string, deps: {
     { role: 'system', content: buildSystemPrompt(deps.now ?? new Date()) },
     { role: 'user', content: question },
   ]
+  const stop = aborted(signal)
+  stop.catch(() => {})
   try {
     while (result.rounds < maxRounds) {
       const completion = await deps.create({
@@ -63,12 +75,17 @@ export async function answerFreeForm(question: string, deps: {
         return result
       }
       messages.push({ role: 'assistant', content: message?.content ?? null, tool_calls: calls })
-      for (const call of calls) {
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i]
+        if (i >= MAX_CALLS_PER_ROUND) {
+          messages.push({ role: 'tool', tool_call_id: call.id, content: TOO_MANY_CALLS })
+          continue
+        }
+        if (signal.aborted) throw signal.reason
         result.tools.push(call.function.name)
-        const output = await deps.tools.call(call.function.name, call.function.arguments)
+        const output = await Promise.race([deps.tools.call(call.function.name, call.function.arguments), stop])
         messages.push({ role: 'tool', tool_call_id: call.id, content: output })
       }
-      if (signal.aborted) throw signal.reason
     }
     return result
   } catch {
