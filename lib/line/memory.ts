@@ -29,8 +29,10 @@ function fresh(turns: MemoryTurn[], now: number): MemoryTurn[] {
 
 export function readMemory(userId: string, opts: { dir?: string; now?: number } = {}): MemoryTurn[] {
   try {
-    const raw = fs.readFileSync(chatFile(opts.dir ?? memoryDir(), userId), 'utf8')
-    return fresh(file.parse(JSON.parse(raw)).turns, opts.now ?? Date.now()).slice(-MEMORY_TURNS)
+    const target = chatFile(opts.dir ?? memoryDir(), userId)
+    const turns = fresh(file.parse(JSON.parse(fs.readFileSync(target, 'utf8'))).turns, opts.now ?? Date.now())
+    if (turns.length === 0) fs.rmSync(target, { force: true })
+    return turns.slice(-MEMORY_TURNS)
   } catch {
     return []
   }
@@ -47,16 +49,20 @@ export function saveTurn(userId: string, q: string, a: string, opts: { dir?: str
     const tmp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     fs.writeFileSync(tmp, JSON.stringify({ turns }))
     fs.renameSync(tmp, target)
-    prune(dir, target)
+    removeStale(dir)
+    // Delete this chat's text once it expires, even if no one writes again.
+    setTimeout(() => removeStale(dir), MEMORY_TTL_MS + 1_000).unref()
   } catch { /* memory is best-effort */ }
 }
 
-/** Deletes other chats' files untouched for longer than the memory lasts. */
-function prune(dir: string, keep: string): void {
+/** Deletes chat and leftover temp files untouched for longer than the memory lasts. */
+function removeStale(dir: string): void {
   const cutoff = Date.now() - MEMORY_TTL_MS
-  for (const name of fs.readdirSync(dir)) {
-    const full = path.join(dir, name)
-    if (full === keep || !name.endsWith('.json')) continue
-    try { if (fs.statSync(full).mtimeMs < cutoff) fs.unlinkSync(full) } catch { /* gone already */ }
-  }
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.json') && !name.endsWith('.tmp')) continue
+      const full = path.join(dir, name)
+      try { if (fs.statSync(full).mtimeMs < cutoff) fs.unlinkSync(full) } catch { /* gone already */ }
+    }
+  } catch { /* folder gone */ }
 }

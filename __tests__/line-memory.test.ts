@@ -93,3 +93,19 @@ test('memoryDir follows BATMATCH_DB', () => {
     if (saved === undefined) delete process.env.BATMATCH_DB; else process.env.BATMATCH_DB = saved
   }
 })
+
+test('a chat file is deleted once it has gone stale, without another save', () => {
+  jest.useFakeTimers()
+  try {
+    saveTurn('U1', 'q', 'a', { dir })
+    expect(files()).toHaveLength(1)
+    jest.advanceTimersByTime(601_000)
+    expect(files()).toEqual([])
+  } finally { jest.useRealTimers() }
+})
+
+test('reading a chat whose turns have all expired deletes its file', () => {
+  saveTurn('U1', 'q', 'a', { dir, now: 0 })
+  expect(readMemory('U1', { dir, now: 600_001 })).toEqual([])
+  expect(files()).toEqual([])
+})
