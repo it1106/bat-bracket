@@ -14,7 +14,7 @@ In DM mode, the webhook accepts `!bat ranking <category>` for BAT junior categor
 
 ## Free-form questions
 
-In DM mode (and in the allowed group in `both` mode), any other `!bat <question>` (in a DM, any other text, with or without `!bat`) (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the five read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`), which run in-process. It has no shell, files or network access of its own. `group` mode never reaches the LLM; in `both` mode only the allowed group does.
+In DM mode (and in the allowed group in `both` mode), any other `!bat <question>` (in a DM, any other text, with or without `!bat`) (Thai or English) is answered by an LLM through an OpenAI-format API, OpenRouter by default. The model can call only the six read-only BatMatch MCP tools (`describe_schema`, `find_player`, `query`, `live_schedule`, `get_ranking`, `player_club`), which run in-process. It has no shell, files or network access of its own. `group` mode never reaches the LLM; in `both` mode only the allowed group does.
 
 - **Settings** in the server's protected environment: `LLM_API_KEY`, `LLM_MODEL` (a tool-calling model id) and optionally `LLM_BASE_URL` (default `https://openrouter.ai/api/v1`). Free-form is off unless both the key and the model are set. Reload with `pm2 reload bat-bracket` after changing them.
 - **How a question is answered.**

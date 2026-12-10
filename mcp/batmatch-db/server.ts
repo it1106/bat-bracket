@@ -16,6 +16,7 @@ import { filterLiveSchedule, liveSchedulePath, readLiveSchedule } from '../../li
 import { AliasStore } from '../../lib/search-aliases-store'
 import { aliasHits } from '../../lib/searchAliasExpand'
 import { getRanking, setRankingDir } from './ranking'
+import { playerClub } from './current-club'
 
 /** BATMATCH_DB, else the repo's .cache/batmatch.db located from this file,
  *  so the server works whatever directory SSH starts it in. */
@@ -148,6 +149,19 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
     player: args.player, category: args.category, provider: args.provider, asOf: args.as_of, limit: args.limit,
     aliases: aliasStore.list(), appUrl, birthYear: birthYearLookup(reader),
   })))
+
+  server.registerTool('player_club', {
+    description: 'A BAT player\'s team / affiliation. ทีม, สังกัด, สโมสร, team and club mean the club on their BAT profile '
+      + '(profileClub, checked at most a week ago): give it first, then the other affiliations by kind — โรงเรียน (school), '
+      + 'จังหวัด (province), มหาวิทยาลัย (university), ทีมชาติ (country) — each with the tournament and date they last entered under it. '
+      + 'A club-kind affiliation is only a name they entered under (ลงในนาม), never their สโมสร. For a question about one kind '
+      + '(which school, which province), answer from that kind\'s entry. If profileClub is null, say the profile could not be '
+      + 'checked (see note) and do not present an entry name as their club. Several players can match a name: list them.',
+    inputSchema: {
+      player: z.string().min(1).describe('Part of a player name (Thai), a nickname the site knows, or a playerKey'),
+    },
+    annotations: { ...READ_ONLY, idempotentHint: false, openWorldHint: true },
+  }, ({ player }) => run(() => playerClub(reader, { player, appUrl, aliases: aliasStore.list() })))
 
   return server
 }

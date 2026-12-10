@@ -102,6 +102,17 @@ export class MatchDbReader {
     if (this.db) { this.db.close(); this.db = null }
   }
 
+  /** A BAT player's entries since an ISO date, newest first: the name they
+   *  entered under, its kind, the match day and the tournament. */
+  affiliations(key: string, since: string): Array<{ club: string; kind: string; date: string; tournament: string }> {
+    return this.handle().prepare(`
+      SELECT mp.club, mp.club_kind AS kind, max(m.date) AS date, t.name AS tournament
+      FROM match_players mp JOIN matches m ON m.id = mp.match_id JOIN tournaments t ON t.id = m.tournament_id
+      WHERE mp.provider = 'bat' AND mp.player_key = ? AND mp.club IS NOT NULL AND mp.club_kind IS NOT NULL AND m.date >= ?
+      GROUP BY m.tournament_id, mp.club
+      ORDER BY date DESC`).all(key, since) as Array<{ club: string; kind: string; date: string; tournament: string }>
+  }
+
   /** player_key → birth year, for one provider's players whose year is known. */
   birthYears(provider: string): Map<string, number> {
     const rows = this.handle()
