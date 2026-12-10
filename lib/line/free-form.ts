@@ -1,5 +1,6 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions'
 import type { ChatCreate } from './llm'
+import type { MemoryTurn } from './memory'
 import type { ToolBridge } from './mcp-tools'
 
 export const FALLBACK_TEXT = 'ขออภัย ตอบคำถามนี้ไม่ได้ตอนนี้ / Sorry, I couldn\'t answer that right now. https://batmatch.app'
@@ -60,12 +61,16 @@ function finish(content: string): string {
 export async function answerFreeForm(question: string, deps: {
   create: ChatCreate; model: string; tools: Pick<ToolBridge, 'tools' | 'call'>
   now?: Date; timeoutMs?: number; maxRounds?: number
+  /** Earlier answered exchanges in this chat, oldest first. */
+  history?: MemoryTurn[]
 }): Promise<FreeFormResult> {
   const signal = AbortSignal.timeout(deps.timeoutMs ?? FREE_FORM_TIMEOUT_MS)
   const maxRounds = deps.maxRounds ?? MAX_ROUNDS
   const result: FreeFormResult = { text: FALLBACK_TEXT, outcome: 'fallback', rounds: 0, tools: [], toolErrors: [], promptTokens: 0, completionTokens: 0 }
   const messages: ChatCompletionMessageParam[] = [
     { role: 'system', content: buildSystemPrompt(deps.now ?? new Date()) },
+    ...(deps.history ?? []).flatMap((t): ChatCompletionMessageParam[] =>
+      [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]),
     { role: 'user', content: question },
   ]
   const stop = aborted(signal)

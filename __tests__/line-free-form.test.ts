@@ -171,3 +171,17 @@ test('successful tool calls record no errors', async () => {
   const { create } = scripted(toolCall('query', '{}'), answer('ok'))
   expect((await run(create)).toolErrors).toEqual([])
 })
+
+test('history goes between the system prompt and the question', async () => {
+  const { create, bodies } = scripted(answer('ok'))
+  await run(create, fakeTools(), { history: [{ q: 'Ren vs 2012?', a: '79 played', at: 0 }] })
+  const msgs = bodies[0].messages
+  expect(msgs.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+  expect(msgs.slice(1).map(m => m.content)).toEqual(['Ren vs 2012?', '79 played', 'วริณ ปีนี้ชนะกี่ครั้ง'])
+})
+
+test('no history keeps the old shape', async () => {
+  const { create, bodies } = scripted(answer('ok'))
+  await run(create)
+  expect(bodies[0].messages.map(m => m.role)).toEqual(['system', 'user'])
+})
