@@ -21,6 +21,27 @@ is never refreshed, so a move never shows up.
   (ก่อนหน้านี้ลงในนาม ซาตี๋)").
 - The match DB holds the latest known profile club for every BAT player active
   in the last 12 months, at most about a month old.
+- A player enters different tournaments under different affiliations: country
+  (Thailand), province (อุทัยธานี), school (รร.พิทักษ์ศิษย์วิทยา), university,
+  or a club (ซาตี๋). The BAT profile always shows the **club** (สโมสร). The bot
+  answers "ทีม / สังกัด / สโมสร" with the profile club first, then the other
+  affiliations used in the last 12 months, by type:
+  "สโมสร บ้านทองหยอด · โรงเรียน รร.พิทักษ์ศิษย์วิทยา · จังหวัด อุทัยธานี ·
+  ทีมชาติไทย (ก่อนหน้านี้ลงในนาม ซาตี๋)". A question about one type ("เรียน
+  โรงเรียนอะไร", "ติดทีมจังหวัดไหน") is answered from the latest entry of that
+  type, with the tournament and date.
+
+## Affiliation types
+
+Entry names are classified by name alone (`classifyAffiliation`), stored as
+`match_players.club_kind`:
+
+- `country`: Thailand, THA, ไทย, ทีมชาติไทย (and other country names BAT uses).
+- `province`: one of the 77 Thai provinces, bare or with จังหวัด / จ. in front.
+- `school`: starts with รร. or โรงเรียน, or contains "school".
+- `university`: starts with ม., มหาวิทยาลัย, มรภ. or มทร., or contains "university".
+- `club`: anything else. These are only ever called "ลงในนาม" (entered as),
+  never สโมสร: the club is the profile's.
 
 ## Non-goals
 
@@ -62,7 +83,9 @@ Ed chose **both**: 1 keeps answers fresh, 2 keeps the whole DB close behind.
 - **Tool.** The MCP server gets `player_club` (`player`: name, nickname or
   player key). It resolves the player like `find_player`, calls the app route
   (as `get_ranking` does for ranking detail), and returns
-  `{ name, profileClub, checkedAt, entryClubs: [{ club, lastPlayed }] }`. Its
+  `{ name, profileClub, checkedAt, affiliations: [{ kind, name, lastPlayed, tournament }] }`
+  (the latest entry of each kind in the last 12 months; `club`-kind ones are
+  entry names, not the profile club). Its
   description tells the model that ทีม / สังกัด / สโมสร / team / club mean the
   profile club, and to mention a different recent entry club.
 - **DB.** `players` gains `profile_club` and `profile_club_at`, filled at

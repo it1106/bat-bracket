@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The bot answers "ทีม / สังกัด / สโมสร" with the club on the player's BAT profile (fetched when asked, cached 7 days), and the match DB holds that club for every BAT player active in the last 12 months (monthly sweep).
+**Goal:** The bot answers "ทีม / สังกัด / สโมสร" with the club on the player's BAT profile (fetched when asked, cached 7 days) followed by the other affiliations (country, province, school, university) the player entered under in the last 12 months, and the match DB holds the profile club for every BAT player active in the last 12 months (monthly sweep).
 
 **Architecture:** A small `lib/current-club/` module finds a player's BAT profile (latest tournament + player id from the match DB → tournament player page → profile URL), fetches the club and caches it in `.cache/players/bat-current-club.json`. An app route exposes it; a new MCP tool calls the route; the discovery tick sweeps stale players; the DB build copies the cache into `players`.
 
@@ -18,6 +18,7 @@
 - A failed fetch never replaces or deletes an existing cache entry; the cache file is written atomically (tmp + rename).
 - Never present an entry club as the profile club. With no profile club, the tool returns `profileClub: null` and a `note`.
 - Match DB schema version 4 → **5**.
+- Affiliation kinds are exactly `'country' | 'province' | 'school' | 'university' | 'club'`; a `club`-kind entry is never called สโมสร (the profile club is).
 - Fixtures, not live pages, in tests. Capture new ones once (Task 1).
 
 ## Review Focus
@@ -87,19 +88,22 @@
 ### Task 3: Club in the match DB
 
 **Files:**
-- Modify: `lib/match-db/schema.ts` (`players.profile_club TEXT`, `players.profile_club_at TEXT`; one SCHEMA_NOTES line), `lib/match-db/build.ts` (`MatchDbInputs.profileClubs?: Record<string, ClubEntry>`), `lib/match-db/sync.ts` (extras + hash), `lib/match-db/query.ts` (`PlayerHit.profileClub: string | null`)
-- Test: `__tests__/match-db-profile-club.test.ts`
+- Create: `lib/current-club/affiliation-kind.ts`
+- Modify: `lib/match-db/schema.ts` (`players.profile_club TEXT`, `players.profile_club_at TEXT`, `match_players.club_kind TEXT`; SCHEMA_NOTES lines), `lib/match-db/build.ts` (`MatchDbInputs.profileClubs?: Record<string, ClubEntry>`; `club_kind` = `classifyAffiliation(club)` when club is set), `lib/match-db/sync.ts` (extras + hash), `lib/match-db/query.ts` (`PlayerHit.profileClub: string | null`)
+- Test: `__tests__/match-db-profile-club.test.ts`, `__tests__/affiliation-kind.test.ts`
 
 **Interfaces:**
 - Consumes: `readClubCache` (Task 1).
-- Produces: `players.profile_club`, `players.profile_club_at` for BAT rows; `findPlayer` hits carry `profileClub`.
+- Produces: `players.profile_club`, `players.profile_club_at` for BAT rows; `match_players.club_kind`; `findPlayer` hits carry `profileClub`; `type AffiliationKind = 'country' | 'province' | 'school' | 'university' | 'club'` and `classifyAffiliation(name: string): AffiliationKind` (rules in the spec's "Affiliation types"; THAI_PROVINCES is the 77 names, กรุงเทพมหานคร included, also matching กรุงเทพ / กทม.).
 
 - [ ] **Step 1: Write failing tests:**
+  - `classifies affiliations` (test.each): `Thailand`→country, `อุทัยธานี`→province, `จังหวัดลำปาง`→province, `จ.ชลบุรี`→province, `กทม.`→province, `รร.พิทักษ์ศิษย์วิทยา`→school, `โรงเรียนสาธิต`→school, `มรภ.พระนคร`→university, `ม.ธรรมศาสตร์`→university, `ซาตี๋`→club, `แบดมินตันซาตี๋`→club, `TANANON BADMINTON CLUB`→club.
+  - `build stores club_kind` → a match entered as `อุทัยธานี` has `club_kind = 'province'`.
   - `build copies the profile club` → inputs with `profileClubs: { [key]: { club: 'บ้านทองหยอด', … } }` → that player row has `profile_club = 'บ้านทองหยอด'` and `club` (entry club) unchanged.
   - `a new club changes the source version` → `syncMatchDb` with `loadExtras` returning a different `profileClubs` rebuilds (status `built`), same one is `unchanged`.
   - `findPlayer returns profileClub`.
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** SCHEMA_NOTES line: `players.club is the club the player entered under most often; players.profile_club is the club on their BAT profile now (profile_club_at = when checked, NULL = not checked yet). "ทีม", "สังกัด", "สโมสร", team and club mean profile_club; for a fresh value use the player_club tool.`
+- [ ] **Step 3: Implement.** SCHEMA_NOTES lines: `players.club is the name the player entered under most often (any kind); players.profile_club is the club (สโมสร) on their BAT profile now (profile_club_at = when checked, NULL = not checked yet). "ทีม", "สังกัด", "สโมสร", team and club mean profile_club; for a fresh value use the player_club tool.` and `match_players.club is the affiliation the player entered that tournament under; club_kind is country, province, school, university or club (club = an entry name, not necessarily their club). Latest school: filter club_kind = 'school', newest date first.`
 - [ ] **Step 4: Run** `npx jest __tests__/match-db` → PASS.
 - [ ] **Step 5: Commit** `feat(match-db): store the BAT profile club per player`.
 
@@ -114,12 +118,12 @@
 - Consumes: `refreshCurrentClub` (Task 2), `MatchDbReader.findPlayer` (Task 3).
 - Produces:
   - `GET /api/players/current-club?slug=<player_key>` → 200 `{ club, checkedAt, source: 'cached' | 'fetched' }`; 404 `{ error: 'no BAT appearance' }`; 502 `{ error, club?, checkedAt? }` on failure with the stale entry if any; 400 without `slug`. `dynamic = 'force-dynamic'`, `maxDuration = 30`.
-  - Tool `player_club` input `{ player: string }` → `{ players: Array<{ name, playerKey, profileClub: string | null, checkedAt: string | null, entryClubs: Array<{ club: string; lastPlayed: string }>, note?: string }> }` — BAT hits of `findPlayer(player, 5)`; for each, call the route (via `appUrl`, 25 s timeout, like `fetchDetailViaApp`); `entryClubs` from `match_players` grouped by club, newest first, max 3.
-  - Tool description must say: "ทีม, สังกัด, สโมสร, team and club mean the club on the BAT profile (profileClub). If the most recent entry club differs, mention it as the club they last entered under."
+  - Tool `player_club` input `{ player: string }` → `{ players: Array<{ name, playerKey, profileClub: string | null, checkedAt: string | null, affiliations: Array<{ kind: AffiliationKind; name: string; lastPlayed: string; tournament: string }>, note?: string }> }` — BAT hits of `findPlayer(player, 5)`; for each, call the route (via `appUrl`, 25 s timeout, like `fetchDetailViaApp`); `affiliations`: for each `club_kind`, the newest entry in the last 12 months (one per kind, plus every distinct `club`-kind name in that window, newest first, max 3).
+  - Tool description must say: "ทีม, สังกัด, สโมสร, team and club mean the club on the BAT profile (profileClub): give it first, then the other affiliations by kind (โรงเรียน, จังหวัด, มหาวิทยาลัย, ทีมชาติ). A club-kind affiliation is only a name they entered under (ลงในนาม), never their สโมสร. For a question about one kind (school, province), answer from that kind's entry with its tournament and date."
 
 - [ ] **Step 1: Write failing tests:**
   - Route: 400 without slug; 200 with a mocked `refreshCurrentClub` returning `fetched`; 404 for `not_found`; 502 carries the stale club.
-  - Tool: `one player returns profile and entry clubs` (route stub returns บ้านทองหยอด; DB has ซาตี๋ entries → `entryClubs[0].club === 'ซาตี๋'`); `several matches return each candidate` (Review Focus 5); `app unreachable gives profileClub null with a note`; `appUrl null never fetches`.
+  - Tool: `one player returns profile club and affiliations by kind` (route stub returns บ้านทองหยอด; DB has entries ซาตี๋, อุทัยธานี, รร.พิทักษ์ศิษย์วิทยา, Thailand → `affiliations` has one each of club/province/school/country with the right names); `several matches return each candidate` (Review Focus 5); `app unreachable gives profileClub null with a note`; `appUrl null never fetches`.
 - [ ] **Step 2: Run** → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the two files plus `__tests__/line-mcp-tools.test.ts` → PASS (the LINE bot lists the new tool automatically; update that test's expected tool list if it pins names).
@@ -146,4 +150,4 @@
 
 - [ ] **Step 1:** Push and deploy with the DEPLOY.md one-liner.
 - [ ] **Step 2:** `curl -s 'http://127.0.0.1:3000/api/players/current-club?slug=<ธนานนท์'s key>'` on the server → `club: "บ้านทองหยอด"`.
-- [ ] **Step 3:** Ed asks the bot `ธนานนท์ พิสฐศาสน์ อยู่ทีมอะไร` → บ้านทองหยอด, mentioning ซาตี๋ as the club he last entered under.
+- [ ] **Step 3:** Ed asks the bot `ธนานนท์ พิสฐศาสน์ อยู่ทีมอะไร` → สโมสร บ้านทองหยอด, then โรงเรียน, จังหวัด and ทีมชาติ, with ซาตี๋ as a name he entered under.
