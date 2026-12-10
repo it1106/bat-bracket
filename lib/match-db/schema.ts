@@ -120,6 +120,17 @@ LEFT JOIN players pl ON pl.provider = mp.provider AND pl.player_key = mp.player_
 `
 
 /** Conventions the AI needs before writing SQL. Returned by describe_schema. */
+/** Each of one player's matches with the oldest opponent's birth year
+ *  (MIN = oldest). Parameters: provider, player_key. Quoted in SCHEMA_NOTES. */
+export const OPPONENT_BIRTH_YEARS_SQL = `SELECT pm.match_id, pm.date, pm.discipline, pm.won, pm.walkover,
+  MIN(p.birth_year) AS oldest_opponent_birth_year
+FROM player_matches pm
+JOIN match_players me ON me.match_id = pm.match_id AND me.provider = pm.provider AND me.player_key = pm.player_key
+JOIN match_players o ON o.match_id = pm.match_id AND o.side <> me.side
+LEFT JOIN players p ON p.provider = o.provider AND p.player_key = o.player_key
+WHERE pm.provider = ? AND pm.player_key = ?
+GROUP BY pm.match_id`
+
 export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - provider: 'bat' = Badminton Association of Thailand (junior/national, names mostly Thai); 'bwf' = BWF international events. The same person can appear under both; players.linked_key holds their key on the other provider when known.
 - player_key is the player's slug (also the /player/<slug> URL on batmatch.app). Names are often Thai: call find_player first to get the right key, then filter by provider + player_key. find_player also takes nicknames the site knows (e.g. "Ren").
@@ -129,6 +140,8 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 - date is ISO YYYY-MM-DD (match day); tournaments.start_date is the first day. duration_min may be NULL.
 - winner_side is 1 or 2. walkover=1 means no play (no sets). retired=1 means a player retired; the last set may be incomplete.
 - Scoring formats differ: matches.points_per_set is 21 (standard, capped at 30), 15 (many BAT junior events, up to 20-18 at deuce), 31 (a single game to 31, veterans' events) or NULL when the score is not points (e.g. a team tie's 3-2). match_sets.winner_side is the side that won that set, NULL when the set was not completed (cut short by a retirement) or the format is unknown. Count sets with winner_side, never by comparing points to 21.
-- player_matches is a ready-made view: one row per player per match, with won (0/1), partner/opponent names, sets_won/sets_lost (completed sets only) and points_won/points_lost. Prefer it for player questions.
+- player_matches is a ready-made view: one row per player per match, with won (0/1), partner/opponent names, sets_won/sets_lost (completed sets only) and points_won/points_lost. Prefer it for player questions. Its birth_year is the player's own. opponent_keys and opponent_names are display text joined with " / ": do not split them in SQL.
+- Opponents' birth years: join match_players for the other side to players. Pass long player keys as ? parameters instead of writing them into the SQL. Each of a player's matches with the oldest opponent's birth year (params: provider, player_key):
+${OPPONENT_BIRTH_YEARS_SQL}
 - Only finished matches (a winner, walkover or retirement) are stored, and the database is rebuilt at most hourly while tournaments are in play. For matches not played yet ("who does X play next", today's order of play) or played in the last hour, use the live_schedule tool; its players carry the same player_key, so look up past meetings here with it.
 - players.birth_year (INTEGER) is known for most BAT and BWF players but not all: NULL means unknown, never 0. BAT gives a birth year only; players.dob (ISO YYYY-MM-DD) is the full date of birth, from BWF, and is NULL for most BAT-only players. A player linked to the other provider takes the missing value from there. player_matches carries birth_year too; age in a match ≈ CAST(substr(date, 1, 4) AS INTEGER) - birth_year (junior age groups count by year of birth, so this is the age that decides U11–U19 eligibility).`

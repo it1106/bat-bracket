@@ -217,3 +217,24 @@ describe('MatchDbReader after a rebuild', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 })
+
+describe('documented opponent birth-year query', () => {
+  let dir: string, file: string, reader: MatchDbReader
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchdb-opp-'))
+    file = path.join(dir, 'batmatch.db')
+    buildInto(file)
+    reader = new MatchDbReader(file)
+  })
+  afterAll(() => { reader.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+
+  test('is in the schema notes and runs with provider and player_key as parameters', async () => {
+    const { OPPONENT_BIRTH_YEARS_SQL } = await import('@/lib/match-db/schema')
+    expect(SCHEMA_NOTES).toContain(OPPONENT_BIRTH_YEARS_SQL)
+    const seeded = await reader.query('SELECT provider, player_key FROM match_players WHERE player_key = ? LIMIT 1', [nameToSlug(SEEDED)])
+    const [provider, key] = seeded.rows[0] as [string, string]
+    const r = await reader.query(OPPONENT_BIRTH_YEARS_SQL, [provider, key])
+    expect(r.columns).toEqual(['match_id', 'date', 'discipline', 'won', 'walkover', 'oldest_opponent_birth_year'])
+    expect(r.rowCount).toBeGreaterThan(0)
+  })
+})
