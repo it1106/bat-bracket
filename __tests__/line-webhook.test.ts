@@ -1,0 +1,128 @@
+import { createHmac } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { POST } from '@/app/api/line/webhook/route'
+import { readRankingCache, __setRankingCacheRootForTesting } from '@/lib/ranking/cache'
+
+const secret = 'line-fixture-signing-key'
+const groupId = `C${'a'.repeat(32)}`
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'batmatch-line-'))
+const reply = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => new Response('{}'))
+let env: NodeJS.ProcessEnv
+let id = 0
+const event = (text = '!bat ranking BS U15', group = groupId) => ({
+  type: 'message', mode: 'active', source: { type: 'group', groupId: group },
+  message: { type: 'text', text }, webhookEventId: `fixture-${++id}`, replyToken: `reply-${id}`,
+})
+const send = (events: unknown[], valid = true) => {
+  const body = JSON.stringify({ destination: 'fixture', events })
+  const signature = createHmac('sha256', valid ? secret : 'wrong').update(body).digest('base64')
+  return POST(new Request('https://batmatch.app/api/line/webhook', {
+    method: 'POST', headers: { 'x-line-signature': signature }, body,
+  }))
+}
+
+beforeEach(() => {
+  env = process.env
+  process.env = { ...env, LINE_CHANNEL_SECRET: secret, LINE_CHANNEL_ACCESS_TOKEN: 'line-fixture-reply-key',
+    LINE_ALLOWED_GROUP_ID: groupId, BATMATCH_DB: path.join(dir, 'read-only.db') }
+  delete process.env.LINE_LOG_GROUP_JOIN
+  reply.mockClear()
+  jest.spyOn(global, 'fetch').mockImplementation(reply)
+  fs.mkdirSync(path.join(dir, 'players'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'players', 'ranking-bat.json'), JSON.stringify({
+    provider: 'bat', publishDate: '1/12/2569', rankingId: '2',
+    series: [{ seriesId: '189', label: 'Junior', rankingId: '2', publishDate: '8/12/2569' }],
+    events: [{ eventCode: 'U15_MS', eventName: 'U15 Boys singles', seriesId: '189', rankingId: '2', entries: [
+      { rank: 1, name: 'Fixture Player', slug: 'fixture-player', points: 14000, tournaments: 1 },
+    ] }],
+  }))
+})
+afterEach(() => {
+  process.env = env
+  __setRankingCacheRootForTesting(path.join(process.cwd(), '.cache', 'players'))
+  jest.restoreAllMocks()
+})
+afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+test('signed group command runs the real MCP ranking tool and formats the LINE reply', async () => {
+  expect((await send([event()])).status).toBe(200)
+  expect(reply).toHaveBeenCalledTimes(1)
+  const [url, request] = reply.mock.calls[0] as [string, RequestInit]
+  expect(url).toBe('https://api.line.me/v2/bot/message/reply')
+  const { replyToken, messages } = JSON.parse(request.body as string)
+  expect(replyToken).toMatch(/^reply-/)
+  expect(messages[0].text).toContain('Fixture Player')
+  expect(messages[0].text).toContain('14,000')
+  expect(messages[0].text).toContain('2026-12-08')
+  expect(messages[0].text).toContain('https://batmatch.app/leaderboards')
+})
+
+test('rejects a bad signature before replying', async () => {
+  expect((await send([event()], false)).status).toBe(401)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('accepts the signed empty verification event with only the channel secret configured', async () => {
+  delete process.env.LINE_CHANNEL_ACCESS_TOKEN
+  delete process.env.LINE_ALLOWED_GROUP_ID
+  expect((await send([])).status).toBe(200)
+})
+
+test('ignores ordinary chat, unsupported commands, unapproved groups and private messages', async () => {
+  const dm = { ...event(), source: { type: 'user', userId: 'fixture' } }
+  expect((await send([event('Hello'), event('!bat query SQL'), event(undefined, 'unapproved'), dm])).status).toBe(200)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('does not reprocess a duplicate webhook event in the same worker', async () => {
+  const repeated = event()
+  const results = await Promise.all([send([repeated]), send([repeated])])
+  expect(results.map(r => r.status)).toEqual([200, 200])
+  expect(reply).toHaveBeenCalledTimes(1)
+})
+
+test('returns an unavailable reply instead of inventing results if the ranking cache is missing', async () => {
+  fs.rmSync(path.join(dir, 'players', 'ranking-bat.json'))
+  const legacy = path.join(dir, 'players', 'bat-ranking.json')
+  fs.writeFileSync(legacy, 'legacy fixture')
+  expect((await send([event()])).status).toBe(200)
+  const [, request] = reply.mock.calls[0] as [string, RequestInit]
+  expect(JSON.parse(request.body as string).messages[0].text).toContain('temporarily unavailable')
+  expect(fs.readFileSync(legacy, 'utf8')).toBe('legacy fixture')
+})
+
+test('does not change the website ranking cache location', async () => {
+  const websiteDir = path.join(dir, 'website')
+  const cache = JSON.parse(fs.readFileSync(path.join(dir, 'players', 'ranking-bat.json'), 'utf8'))
+  fs.mkdirSync(websiteDir, { recursive: true })
+  fs.writeFileSync(path.join(websiteDir, 'ranking-bat.json'), JSON.stringify({ ...cache, rankingId: 'website' }))
+  __setRankingCacheRootForTesting(websiteDir)
+  expect((await send([event()])).status).toBe(200)
+  expect((await readRankingCache('bat'))?.rankingId).toBe('website')
+})
+
+test('does not relabel an invalid Junior publication date with the Open date or today', async () => {
+  const file = path.join(dir, 'players', 'ranking-bat.json')
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'))
+  cache.series[0].publishDate = '31/2/2569'
+  fs.writeFileSync(file, JSON.stringify(cache))
+  expect((await send([event()])).status).toBe(200)
+  const [, request] = reply.mock.calls[0] as [string, RequestInit]
+  expect(JSON.parse(request.body as string).messages[0].text).toContain('temporarily unavailable')
+})
+
+test('rejects oversized request bodies', async () => {
+  expect((await send([event('x'.repeat(270_000))])).status).toBe(413)
+  expect(reply).not.toHaveBeenCalled()
+})
+
+test('bootstrap logs only the signed join group ID, never chat text or a reply', async () => {
+  const log = jest.spyOn(console, 'info').mockImplementation(() => {})
+  delete process.env.LINE_ALLOWED_GROUP_ID
+  process.env.LINE_LOG_GROUP_JOIN = '1'
+  expect((await send([event('private chat'), { type: 'join', source: { type: 'group', groupId } }])).status).toBe(200)
+  expect(log.mock.calls).toEqual([['[line-webhook] joined group', groupId]])
+  expect(reply).not.toHaveBeenCalled()
+})
