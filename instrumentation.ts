@@ -284,6 +284,10 @@ export async function register() {
             return
           }
           await runDiscoveryCycle(deps)
+          // Upcoming BAT events for the match DB (at most hourly). A change to
+          // the list or a level rebuilds below, even with no tournament in play.
+          const { refreshUpcomingBatEvents } = await import('./lib/upcoming/refresh')
+          const upcoming = await refreshUpcomingBatEvents().catch(() => ({ changed: false }))
           // Pin any tournament that has just finished (every match-day now in
           // the past) and rebuild the player index, so completed events appear
           // in profiles and leaderboards without waiting for a redeploy. This
@@ -296,7 +300,7 @@ export async function register() {
           }
           // Straight away when a tournament finishes; otherwise at most hourly
           // while one is in play (see lib/index-rebuild-policy).
-          if (shouldRebuildIndex({
+          if (upcoming.changed || shouldRebuildIndex({
             newlyFinished: newlyPinned.length,
             liveTournaments: activeData.size,
             lastRebuildAt: lastIndexRebuildAt,
