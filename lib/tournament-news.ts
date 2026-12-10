@@ -54,7 +54,15 @@ export interface TournamentUpdate {
 /** Draws and schedules published in the window (lib/site-news.ts), for
  *  tournaments the dropdown still shows and has not marked done, named as the
  *  dropdown names them. A schedule keeps only days from `todayIso` on, and is
- *  left out once all of them have passed. Newest first, capped. */
+ *  left out once all of them have passed. Newest first, capped.
+ *
+ *  One row per tournament and kind. Upstream publishes a tournament's draws
+ *  together, but the publication pass sees them over several passes minutes
+ *  apart and records each pass as its own event, which listed the same
+ *  tournament once per pass. The row takes the newest event's id and time, so
+ *  a later batch shows the row again — with every category, not just the new
+ *  ones — to a visitor who dismissed an earlier batch. Items keep the order
+ *  they were published in, without repeats; schedule days are sorted. */
 export function recentUpdates(
   news: SiteNews,
   visible: readonly TournamentInfo[],
@@ -62,16 +70,30 @@ export function recentUpdates(
   todayIso: string,
 ): TournamentUpdate[] {
   const shown = new Map(visible.map((t) => [t.id.toUpperCase(), t]))
-  const out: TournamentUpdate[] = []
-  for (const e of news.events) {
-    const at = Date.parse(e.at)
-    if (!Number.isFinite(at) || at > now || now - at > NEWS_WINDOW_MS) continue
+  const recent = news.events
+    .filter((e) => {
+      const at = Date.parse(e.at)
+      return Number.isFinite(at) && at <= now && now - at <= NEWS_WINDOW_MS
+    })
+    .sort((a, b) => a.at.localeCompare(b.at))
+  const rows = new Map<string, TournamentUpdate>()
+  for (const e of recent) {
     const t = shown.get(e.tournamentId.toUpperCase())
     if (!t || t.done) continue
     const items = e.kind === 'schedule' ? e.items.filter((d) => d >= todayIso) : e.items
     if (items.length === 0) continue
-    out.push({ id: e.id, kind: e.kind, tournamentId: t.id, tournamentName: t.name, items, addedAt: e.at })
+    const key = `${e.kind}:${t.id.toUpperCase()}`
+    const row = rows.get(key)
+    if (!row) {
+      rows.set(key, { id: e.id, kind: e.kind, tournamentId: t.id, tournamentName: t.name, items: Array.from(new Set(items)), addedAt: e.at })
+      continue
+    }
+    for (const i of items) if (!row.items.includes(i)) row.items.push(i)
+    row.id = e.id
+    row.addedAt = e.at
   }
+  const out = Array.from(rows.values())
+  for (const u of out) if (u.kind === 'schedule') u.items.sort()
   out.sort((a, b) => b.addedAt.localeCompare(a.addedAt))
   return out.slice(0, NEWS_MAX)
 }
