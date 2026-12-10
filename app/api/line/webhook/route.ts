@@ -9,6 +9,7 @@ import { inFlight, runInBackground } from '@/lib/line/background'
 import { answerFreeForm, FALLBACK_TEXT } from '@/lib/line/free-form'
 import { createChatCreate, readLlmConfig, type LlmConfig } from '@/lib/line/llm'
 import { openBatmatchTools } from '@/lib/line/mcp-tools'
+import { readMemory, saveTurn } from '@/lib/line/memory'
 
 export const runtime = 'nodejs'
 
@@ -135,17 +136,19 @@ function showLoading(token: string, chatId: string): void {
 }
 
 /** Answers one question after the webhook has returned. Logs metadata only. */
-async function answerInBackground(token: string, replyToken: string, question: string, cfg: LlmConfig): Promise<void> {
+async function answerInBackground(token: string, replyToken: string, question: string, cfg: LlmConfig, userId: string): Promise<void> {
   const started = Date.now()
+  const history = readMemory(userId)
   let text = FALLBACK_TEXT
-  let log: Record<string, unknown> = { model: cfg.model, rounds: 0, tools: [], promptTokens: 0, completionTokens: 0, outcome: 'error' }
+  let log: Record<string, unknown> = { model: cfg.model, rounds: 0, tools: [], promptTokens: 0, completionTokens: 0, outcome: 'error', memory: history.length }
   try {
     const tools = await openBatmatchTools()
     try {
-      const result = await answerFreeForm(question, { create: createChatCreate(cfg), model: cfg.model, tools })
+      const result = await answerFreeForm(question, { create: createChatCreate(cfg), model: cfg.model, tools, history })
       text = result.text
+      if (result.outcome === 'answered') saveTurn(userId, question, result.text)
       log = { model: cfg.model, rounds: result.rounds, tools: result.tools,
-        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome,
+        promptTokens: result.promptTokens, completionTokens: result.completionTokens, outcome: result.outcome, memory: history.length,
         ...(result.toolErrors?.length && { toolErrors: result.toolErrors }),
         ...(result.error && { error: result.error }) }
     } finally {
@@ -199,7 +202,7 @@ export async function POST(request: Request): Promise<Response> {
       if (inFlight() >= MAX_IN_FLIGHT) { await replyToLine(token, event.replyToken, BUSY); continue }
       showLoading(token, user as string)
       const replyToken = event.replyToken
-      runInBackground(() => answerInBackground(token, replyToken, question, cfg))
+      runInBackground(() => answerInBackground(token, replyToken, question, cfg, user as string))
       continue
     }
     const category = match[1].toUpperCase().replace(/[ \t]+/g, ' ')

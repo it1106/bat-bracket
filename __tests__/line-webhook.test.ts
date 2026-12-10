@@ -46,6 +46,7 @@ beforeEach(() => {
   delete process.env.LLM_MODEL
   delete process.env.LLM_BASE_URL
   answerMock.mockReset().mockResolvedValue(freeFormResult())
+  fs.rmSync(path.join(dir, 'line-memory'), { recursive: true, force: true })
   closeTools.mockClear()
   toolsMock.mockReset().mockResolvedValue({ tools: [], call: async () => '', close: closeTools })
   reply.mockClear()
@@ -407,4 +408,48 @@ test('the log line carries tool errors', async () => {
   await __settleLineWorkForTesting()
   const line = info.mock.calls.find(([tag]) => tag === '[line-freeform]')
   expect(JSON.parse(line?.[1] as string).toolErrors).toEqual(['query: no such column: x'])
+})
+
+const memoryFiles = () => { try { return fs.readdirSync(path.join(dir, 'line-memory')) } catch { return [] } }
+
+test('follow-up sees the earlier exchange', async () => {
+  enableFreeForm()
+  answerMock.mockResolvedValueOnce(freeFormResult('A1'))
+  await send([dm('!bat first')])
+  await __settleLineWorkForTesting()
+  await send([dm('!bat second')])
+  await __settleLineWorkForTesting()
+  expect(answerMock.mock.calls[0][1].history).toEqual([])
+  expect(answerMock.mock.calls[1][1].history).toEqual([expect.objectContaining({ q: 'first', a: 'A1' })])
+})
+
+test('a fallback is not saved', async () => {
+  enableFreeForm()
+  answerMock.mockResolvedValueOnce({ ...freeFormResult('sorry'), outcome: 'fallback' })
+  await send([dm('!bat x')])
+  await __settleLineWorkForTesting()
+  await send([dm('!bat y')])
+  await __settleLineWorkForTesting()
+  expect(answerMock.mock.calls[1][1].history).toEqual([])
+})
+
+test('memory count is logged without text', async () => {
+  enableFreeForm()
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {})
+  answerMock.mockResolvedValueOnce(freeFormResult('A1'))
+  await send([dm('!bat first')])
+  await __settleLineWorkForTesting()
+  await send([dm('!bat second')])
+  await __settleLineWorkForTesting()
+  const lines = info.mock.calls.filter(([tag]) => tag === '[line-freeform]').map(([, json]) => json as string)
+  expect(JSON.parse(lines[0]).memory).toBe(0)
+  expect(JSON.parse(lines[1]).memory).toBe(1)
+  for (const l of lines) { expect(l).not.toContain('first'); expect(l).not.toContain('A1') }
+})
+
+test('fixed commands do not touch memory', async () => {
+  enableDm()
+  await send([dm('!bat ranking BS U15')])
+  await __settleLineWorkForTesting()
+  expect(memoryFiles()).toEqual([])
 })

@@ -11,12 +11,13 @@ In DM mode, any other `!bat <question>` (Thai or English) is answered by an LLM 
   - The webhook returns 200 at once and shows LINE's typing indicator.
   - It answers in the background with the LINE reply API (never push).
 - **Limits.**
-  - 6 model rounds, 45 s in total and 800 tokens per completion.
+  - 6 model rounds, 45 s in total and 4,000 tokens per completion.
   - Tool results are cut at 12,000 characters, and replies at 1,800 characters plus a BatMatch link.
   - Questions are capped at 500 characters.
   - At most 2 questions run at once per PM2 worker; beyond that the bot replies "busy".
   - A failure or timeout gets a short Thai/English fallback.
-- **Logging.** One `[line-freeform]` line per question: model, rounds, tool names, duration, token counts and outcome. The question and reply text are never logged.
+- **Logging.** One `[line-freeform]` line per question: model, rounds, tool names, duration, token counts, outcome, failed tool calls with a short reason, and how many remembered exchanges were used (`memory`). The question and reply text are never logged.
+- **Memory.** Each DM keeps its last 3 answered exchanges for 10 minutes, so follow-ups work. They live in `.cache/line-memory/` (next to the match database), one JSON file per chat, named by a SHA-256 hash of the LINE user ID. Fallback replies and tool results aren't kept, and fixed commands don't use memory. Deleting that folder clears it.
 - **OpenRouter account.** In privacy settings, exclude providers that train on prompts.
 - **Turn it off.** Clear `LLM_API_KEY` and reload.
 
