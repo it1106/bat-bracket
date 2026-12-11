@@ -61,9 +61,9 @@ describe('the request hook', () => {
     expect(recorded).toHaveBeenCalledTimes(1)
   })
 
-  it('reports a request that came around Cloudflare as direct', async () => {
+  it('reports the server calling itself, around Cloudflare, as this server', async () => {
     await get('/')
-    expect(await nextRecord()).toMatchObject({ ip: '127.0.0.1', country: 'direct', status: 200 })
+    expect(await nextRecord()).toMatchObject({ ip: '127.0.0.1', country: 'self', status: 200 })
   })
 
   it('reports a visitor who left before the answer, with status 0', async () => {

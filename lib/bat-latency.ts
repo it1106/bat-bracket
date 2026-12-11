@@ -1,4 +1,4 @@
-// How long BAT takes to answer, over the past 60 minutes, for /bmstats. A
+// How long BAT (and, through sharedLatency, BWF) takes to answer, over the past 60 minutes, for /bmstats. A
 // rising slow end is the first sign BAT is struggling or throttling us, before
 // requests start to fail. Memory-only: it is a rolling hour, so a restart
 // just starts it again.
@@ -43,14 +43,23 @@ export class LatencyWindow {
   }
 }
 
-// On globalThis so instrumentation and the API routes share one window.
-const g = globalThis as typeof globalThis & { __batLatency?: LatencyWindow }
-const shared = g.__batLatency ??= new LatencyWindow()
+/** A rolling-hour window shared by the whole process. On globalThis so
+ *  instrumentation and the API routes share one window. */
+export function sharedLatency(globalKey: string): { record(ms: number): void; stats(): LatencyStats } {
+  const g = globalThis as unknown as Record<string, LatencyWindow | undefined>
+  const window = g[globalKey] ??= new LatencyWindow()
+  return {
+    record: (ms) => window.add(ms, Date.now()),
+    stats: () => window.stats(Date.now()),
+  }
+}
+
+const bat = sharedLatency('__batLatency')
 
 export function recordBatLatency(ms: number): void {
-  shared.add(ms, Date.now())
+  bat.record(ms)
 }
 
 export function getBatLatency(): LatencyStats {
-  return shared.stats(Date.now())
+  return bat.stats()
 }

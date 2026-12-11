@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function BmStatsPage() {
   return (
-    <div className="lb-page">
+    <div className="lb-page bms-page">
       <div className="bms-top">
         <Link href="/" className="pp-back">← Home</Link>
         <BmStatsThemeToggle />

@@ -61,7 +61,10 @@ describe('/api/bmstats access', () => {
 
     const ok = await stats(cookieOf(res))
     expect(ok.status).toBe(200)
-    expect((await ok.json()).cpu).toEqual({ percent: 1 })
+    const body = await ok.json()
+    expect(body.cpu).toEqual({ percent: 1 })
+    expect(body.bwf.perMinute).toHaveLength(60)
+    expect(body.bwfLatency).toMatchObject({ count: expect.any(Number), slow: expect.any(Number) })
   })
 
   it('clears the cookie on logout', async () => {

@@ -17,7 +17,7 @@ import { getPlayerCacheStats } from '@/lib/player-cache-stats'
 import { getSiteStats } from '@/lib/site-requests'
 import { getCountryStats } from '@/lib/access-log'
 import { getBrowserUsage } from '@/lib/browser-usage'
-import { getBwfFetchStats } from '@/lib/bwf-fetch-stats'
+import { getBwfFetchStats, getBwfLatency } from '@/lib/bwf-fetch-stats'
 import { getDiskUsage } from '@/lib/disk-usage'
 import { getBatOutages } from '@/lib/bat-outages'
 import { observeHigh } from '@/lib/records'
@@ -84,6 +84,7 @@ export async function GET(request: Request) {
       site: { ...getSiteStats(), countries: getCountryStats() },
       browser,
       bwf: getBwfFetchStats(),
+      bwfLatency: getBwfLatency(),
       outages: getBatOutages(MAX_OUTAGES),
       diskEntries: diskEntries.slice(0, MAX_DISK_ENTRIES),
       visitors: {

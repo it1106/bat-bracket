@@ -1,5 +1,5 @@
 import { extractTokenFromHtml } from './url-resolver'
-import { recordBwfFetch } from '@/lib/bwf-fetch-stats'
+import { recordBwfFetch, recordBwfLatency } from '@/lib/bwf-fetch-stats'
 
 export interface ChromiumDriver {
   launch(): Promise<DriverContext>
@@ -196,7 +196,14 @@ export async function request<T = unknown>(
   const url = `https://extranet-lv.bwfbadminton.com${path}`
   const start = Date.now()
 
-  const doFetch = async (): Promise<FetchResult> => state.apiPage!.evaluate(
+  // How long BWF itself took: the last attempt only, so a token refresh or a
+  // re-prime between attempts doesn't count as BWF being slow.
+  let attemptStart = start
+  const doFetch = async (): Promise<FetchResult> => {
+    attemptStart = Date.now()
+    return fetchOnce()
+  }
+  const fetchOnce = async (): Promise<FetchResult> => state.apiPage!.evaluate(
     async (arg: unknown) => {
       const { url: u, method: m, token: tok, body: b, timeoutMs } = arg as FetchArg
       const controller = new AbortController()
@@ -230,6 +237,7 @@ export async function request<T = unknown>(
     await prime()
     res = await doFetch()
   }
+  recordBwfLatency(Date.now() - attemptStart)
   if (res.status >= 400) {
     const ms = Date.now() - start
     console.log(`[bwf-fetch] path=${path} status=${res.status} ms=${ms} FAIL`)

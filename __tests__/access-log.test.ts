@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  AccessLog, DIRECT, accessLine, clientOf, expiredLogs, getCountryStats, loggedUrl, recordAccess,
+  AccessLog, DIRECT, LAN, SELF, accessLine, clientOf, expiredLogs, getCountryStats, loggedUrl, recordAccess,
 } from '@/lib/access-log'
 
 const DAY = 86_400_000
@@ -32,14 +32,28 @@ describe('clientOf', () => {
   })
 
   it('marks a request that did not come through Cloudflare, whatever it claims', () => {
-    expect(clientOf({}, '::ffff:172.16.88.20')).toEqual({ ip: '172.16.88.20', country: DIRECT })
-    expect(clientOf({ 'cf-ipcountry': 'US' }, '172.16.88.20').country).toBe(DIRECT)
+    expect(clientOf({}, '::ffff:203.0.113.9')).toEqual({ ip: '203.0.113.9', country: DIRECT })
+    expect(clientOf({ 'cf-ipcountry': 'US' }, '198.51.100.4').country).toBe(DIRECT)
     expect(clientOf({}, undefined)).toEqual({ ip: '-', country: DIRECT })
+  })
+
+  it('tells the server calling itself apart from the rest of the LAN', () => {
+    for (const ip of ['127.0.0.1', '127.0.1.1', '::1', '::ffff:127.0.0.1']) {
+      expect(clientOf({}, ip).country).toBe(SELF)
+    }
+    expect(clientOf({}, '::ffff:172.16.88.20')).toEqual({ ip: '172.16.88.20', country: LAN })
+    expect(clientOf({ 'cf-ipcountry': 'US' }, '172.16.88.20').country).toBe(LAN)
+    for (const ip of ['10.0.0.1', '172.31.255.1', '192.168.1.5', '169.254.1.1', 'fe80::1', 'fd12:3456::1']) {
+      expect(clientOf({}, ip).country).toBe(LAN)
+    }
+    for (const ip of ['172.32.0.1', '172.15.0.1', '192.169.0.1', '11.0.0.1', '2001:db8::1']) {
+      expect(clientOf({}, ip).country).toBe(DIRECT)
+    }
   })
 
   it('does not trust a malformed address or country', () => {
     expect(clientOf({ 'cf-connecting-ip': 'evil"\n{}', 'cf-ipcountry': 'TH' }, '10.0.0.1'))
-      .toEqual({ ip: '10.0.0.1', country: DIRECT })
+      .toEqual({ ip: '10.0.0.1', country: LAN })
     expect(clientOf({ 'cf-connecting-ip': '203.0.113.7', 'cf-ipcountry': 'Thailand' }, undefined).country).toBe('XX')
     expect(clientOf({ 'cf-connecting-ip': '203.0.113.7' }, undefined).country).toBe('XX')
   })

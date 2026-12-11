@@ -11,7 +11,9 @@ import { routeOf } from './site-requests'
 //
 // Cloudflare puts the visitor's address and country on every request it passes
 // on (CF-Connecting-IP, CF-IPCountry). A request without them did not come
-// through Cloudflare — the LAN address, or the server asking itself.
+// through Cloudflare: the server asking itself (its background jobs call its own
+// routes through 127.0.0.1), a device on the LAN, or, rarely, someone reaching
+// the origin some other way. The socket address tells those three apart.
 //
 // An address is personal data: files are kept RETENTION_DAYS and then deleted,
 // and lib/privacy.ts says so. Fed by the HTTP hook in lib/request-timer; like
@@ -23,8 +25,37 @@ const MAX_TEXT = 200
 /** Lines waiting to be written beyond this are dropped rather than held in memory. */
 const MAX_BUFFERED_BYTES = 1_000_000
 
-/** The country of a request that did not come through Cloudflare. */
+/** The "country" of a request that did not come through Cloudflare and is
+ *  neither from this server nor from the LAN. */
 export const DIRECT = 'direct'
+/** A request from this server to itself (loopback). */
+export const SELF = 'self'
+/** A request from a private, link-local or unique-local address. */
+export const LAN = 'lan'
+
+const ipv4 = (ip: string): number[] | null => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip)
+  if (!m) return null
+  const parts = m.slice(1).map(Number)
+  return parts.every((n) => n <= 255) ? parts : null
+}
+
+/** Where a request that skipped Cloudflare came from, by its socket address
+ *  (already stripped of any ::ffff: prefix). */
+export function directSource(ip: string): typeof SELF | typeof LAN | typeof DIRECT {
+  const v4 = ipv4(ip)
+  if (v4) {
+    const [a, b] = v4
+    if (a === 127) return SELF
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return LAN
+    return DIRECT
+  }
+  const v6 = ip.toLowerCase()
+  if (v6 === '::1') return SELF
+  // fe80::/10 link-local, fc00::/7 unique local.
+  if (/^fe[89ab][0-9a-f]:/.test(v6) || /^f[cd][0-9a-f]{2}:/.test(v6)) return LAN
+  return DIRECT
+}
 
 type Headers = Record<string, string | string[] | undefined>
 
@@ -36,11 +67,12 @@ export function clientOf(headers: Headers, socketAddress: string | undefined): {
   const cfIp = first(headers['cf-connecting-ip']).trim()
   const cfCountry = first(headers['cf-ipcountry']).trim().toUpperCase()
   const viaCloudflare = /^[0-9a-fA-F:.]{3,45}$/.test(cfIp)
-  return {
-    ip: viaCloudflare ? cfIp : (socketAddress ?? '').replace(/^::ffff:/, '') || '-',
+  if (viaCloudflare) {
     // Two characters: a country code, or Cloudflare's XX (unknown) and T1 (Tor).
-    country: viaCloudflare && /^[A-Z0-9]{2}$/.test(cfCountry) ? cfCountry : viaCloudflare ? 'XX' : DIRECT,
+    return { ip: cfIp, country: /^[A-Z0-9]{2}$/.test(cfCountry) ? cfCountry : 'XX' }
   }
+  const socket = (socketAddress ?? '').replace(/^::ffff:/i, '')
+  return { ip: socket || '-', country: socket ? directSource(socket) : DIRECT }
 }
 
 /** The URL as logged: bounded, and without what a visitor typed into a search

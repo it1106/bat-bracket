@@ -42,6 +42,8 @@ describe('countryName', () => {
   it('names countries, and the codes that are not countries', () => {
     expect(countryName('TH')).toBe('Thailand')
     expect(countryName('direct')).toBe('Not through Cloudflare')
+    expect(countryName('self')).toBe('This server')
+    expect(countryName('lan')).toBe('LAN')
     expect(countryName('XX')).toBe('Unknown')
     expect(countryName('T1')).toBe('Tor')
   })

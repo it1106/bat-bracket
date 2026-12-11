@@ -1,4 +1,5 @@
 import { _resetForTesting, _setDriverForTesting, primeIfNeeded, request, closeContext, _internals } from '@/lib/providers/bwf/cf-context'
+import { getBwfLatency } from '@/lib/bwf-fetch-stats'
 
 interface MockFetchCall { url: string; method: string }
 
@@ -84,6 +85,19 @@ describe('cf-context state machine', () => {
     const r = await request<{ ok: boolean }>('POST', '/api/x')
     expect(r).toEqual({ ok: true })
     expect(m.calls.launch).toBeGreaterThanOrEqual(2)
+  })
+
+  it('times each BWF request once, for the answer it ended with', async () => {
+    const m = makeMockDriver()
+    _setDriverForTesting(m.driver as any)
+    const before = getBwfLatency().count
+    m.setNextResponses([{ status: 200, body: {} }])
+    await request('GET', '/api/a')
+    m.setNextResponses([{ status: 401 }, { status: 200, body: {} }])
+    await request('GET', '/api/b')
+    m.setNextResponses([{ status: 502 }])
+    await expect(request('GET', '/api/c')).rejects.toThrow(/502/)
+    expect(getBwfLatency().count).toBe(before + 3)
   })
 
   it('throws on persistent 5xx', async () => {

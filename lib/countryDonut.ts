@@ -14,6 +14,8 @@ export type CountrySlice = DonutSlice
 
 const SPECIAL: Record<string, string> = {
   direct: 'Not through Cloudflare',
+  self: 'This server',
+  lan: 'LAN',
   XX: 'Unknown',
   T1: 'Tor',
 }
