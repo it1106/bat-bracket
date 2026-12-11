@@ -74,3 +74,9 @@ test('a changed upcoming list changes the source version', async () => {
     expect((await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: extras(relevelled) })).status).toBe('built')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('the notes say how to answer when no upcoming event has the asked level', async () => {
+  const { SCHEMA_NOTES } = await import('@/lib/match-db/schema')
+  expect(SCHEMA_NOTES).toContain('no upcoming level-2 event has been announced with a level yet')
+  expect(SCHEMA_NOTES).toMatch(/never say there is no level/i)
+})
