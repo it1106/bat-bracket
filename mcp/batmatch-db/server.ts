@@ -111,6 +111,7 @@ export function createBatmatchDbServer(reader: MatchDbReader, opts: {
       player: z.string().optional().describe('Part of a player name (Thai or English, case-insensitive), a nickname the site knows (e.g. "Ren"), or an exact player_key'),
       tournament: z.string().optional().describe('Part of the tournament name or id'),
       status: z.enum(['scheduled', 'in_progress', 'finished', 'not_scheduled']).optional().describe('Only matches with this status'),
+      country: z.string().min(2).max(3).optional().describe('Only matches with a player from this country code on either side, e.g. THA for Thai players (BWF events list countries; BAT events do not). Use it with tournament for "how are Thai players doing at X"'),
       limit: z.number().int().min(1).max(500).optional().describe('Maximum matches, default 100'),
     },
     annotations: { ...READ_ONLY, idempotentHint: false },

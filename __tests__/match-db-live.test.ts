@@ -185,3 +185,24 @@ describe('buildLiveSchedule with brackets', () => {
     expect(filterLiveSchedule(s, { status: 'not_scheduled' })).toHaveLength(3)
   })
 })
+
+test('a day grouped by start time gives each match its group time', () => {
+  const m = { ...match({
+    draw: 'BS U13', round: 'R64', winner: null,
+    team1: [{ name: 'ภาคิน สุริยะมงคล', playerId: '7' }], team2: [{ name: 'ก ข', playerId: '8' }],
+  }), court: 'Winning Seven Soccer Club สาย 1' }
+  const t = { id: 'T-TIME', provider: 'bat' as const, name: 'Rising Star',
+    data: { days: [{ date: '25691211', dateIso: '2026-12-11', label: '' }], currentDate: '25691211',
+      groups: [{ type: 'time', time: '15:40', matches: [m] }] } as never }
+  const [row] = buildLiveSchedule([t], '2026-12-11', new Date('2026-12-11T05:00:00Z')).matches
+  expect(row).toMatchObject({ date: '2026-12-11', scheduled_time: '15:40', court: 'Winning Seven Soccer Club สาย 1' })
+})
+
+test('country keeps matches with a player from that country, case-insensitive', () => {
+  const s = buildLiveSchedule([BWF, BAT], '2026-12-04', new Date('2026-12-04T05:00:00Z'))
+  const tha = filterLiveSchedule(s, { country: 'tha' })
+  expect(tha.length).toBeGreaterThan(0)
+  expect(tha.every(m => [...m.side1, ...m.side2].some(p => p.country === 'THA'))).toBe(true)
+  expect(new Set(filterLiveSchedule(s, { country: 'JPN' }).map(m => m.event_name))).toEqual(new Set(['MS U15']))
+  expect(filterLiveSchedule(s, { country: 'THA', tournament: 'BAT Open' })).toEqual([])
+})

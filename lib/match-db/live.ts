@@ -122,7 +122,8 @@ export function buildLiveSchedule(tournaments: LiveTournament[], todayIso: strin
           tournament_id: t.id.toUpperCase(),
           tournament_name: t.name,
           date,
-          scheduled_time: timeOf(m.scheduledTime),
+          // A day grouped by start time puts the time on the group, not the match.
+          scheduled_time: timeOf(m.scheduledTime) ?? (g.type === 'time' ? timeOf((g as { time?: string }).time) : null),
           court: m.court || ('court' in g ? (g as { court?: string }).court ?? null : null),
           event_name: label,
           discipline,
@@ -201,6 +202,8 @@ export interface LiveFilter {
   /** Part of the tournament's name or id. */
   tournament?: string
   status?: LiveStatus
+  /** A player's country code (e.g. THA): matches with a player from it on either side. BWF events carry countries; BAT ones do not. */
+  country?: string
   limit?: number
 }
 
@@ -212,12 +215,14 @@ export function filterLiveSchedule(s: LiveSchedule, f: LiveFilter, aliases: Read
   const player = f.player ? norm(f.player) : ''
   const names = player ? Array.from(new Set(expandAliasTerm(player, aliases).map(norm).filter(Boolean))) : []
   const tournament = f.tournament ? norm(f.tournament) : ''
+  const country = f.country?.trim().toUpperCase() || ''
   const limit = Math.max(1, Math.min(500, f.limit ?? 100))
   return s.matches.filter(m => {
     if (f.status && m.status !== f.status) return false
     if (tournament && !norm(m.tournament_name).includes(tournament) && !m.tournament_id.toLowerCase().includes(tournament)) return false
     const everyone = [m.side1, m.side2, m.side1_from?.side1, m.side1_from?.side2, m.side2_from?.side1, m.side2_from?.side2]
       .flatMap(x => x ?? [])
+    if (country && ![...m.side1, ...m.side2].some(p => (p.country || '').toUpperCase() === country)) return false
     if (player && !everyone.some(p => names.some(n => norm(p.name).includes(n)) || p.player_key === f.player!.trim())) return false
     return true
   }).slice(0, limit)
