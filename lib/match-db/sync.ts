@@ -8,7 +8,7 @@ import { readIdentityMap } from '@/lib/player-index-cache'
 import { readBatBirthYears } from '@/lib/bat-player-cache'
 import { readKnownDobs } from '@/lib/bwf-player-dob-cache'
 import { getLevelOverrides } from '@/lib/tournament-level-overrides'
-import { readUpcomingEvents } from '@/lib/upcoming/refresh'
+import { readUpcomingEvents, eventLevel } from '@/lib/upcoming/refresh'
 import { readClubChanges } from '@/lib/current-club/changes'
 import { readClubCache } from '@/lib/current-club/cache'
 import * as build from './build'
@@ -40,8 +40,9 @@ async function defaultExtras(byProvider: MatchDbInputs['byProvider']): Promise<E
   const upcoming = []
   for (const e of readUpcomingEvents()) {
     const id = e.tournamentId
-    const level = id ? (await readMeta(id).catch(() => null))?.level ?? overrides.get(id.toUpperCase()) ?? null : null
-    upcoming.push({ ...e, level })
+    const batLevel = id ? (await readMeta(id).catch(() => null))?.level ?? overrides.get(id.toUpperCase()) ?? null : null
+    const { pageLevel, ...event } = e
+    upcoming.push({ ...event, level: eventLevel(batLevel, pageLevel) })
   }
   return { levels, links, batBirthYears, bwfDobs, upcoming, profileClubs: readClubCache(), clubChanges: readClubChanges() }
 }
