@@ -16,7 +16,7 @@ export const ONLINE_WINDOW_MS = 2 * 60_000
 // Hard cap so a client spraying random ids can't grow the map without bound.
 const MAX_DEVICES = 50_000
 // Peaks are per calendar day in Bangkok (UTC+7, no DST).
-const DAY_OFFSET_MS = 7 * 60 * 60_000
+export const DAY_OFFSET_MS = 7 * 60 * 60_000
 
 export interface PresencePeak {
   /** Bangkok calendar day, YYYY-MM-DD. */

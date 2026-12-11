@@ -9,6 +9,9 @@ export const RECORD_KEYS = [
   'batDay',        // requests to BAT in one day
   'batHour',       // requests to BAT in any 60 minutes
   'batFailedDay',  // failed requests to BAT in one day
+  'bwfDay',        // requests to BWF in one day
+  'bwfHour',       // requests to BWF in any 60 minutes
+  'bwfFailedDay',  // failed requests to BWF in one day
   'pagesDay',      // page loads in one day
   'pagesHour',     // page loads in any 60 minutes
   'peakOnline',    // visitors online at the same moment

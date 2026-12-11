@@ -48,6 +48,32 @@ describe('BatFetchCounter', () => {
     })
   })
 
+  it('counts today\'s requests in half hours since Bangkok midnight', () => {
+    const c = new BatFetchCounter()
+    const at = (h: number, m = 0) => Date.UTC(2026, 9, 2, 17, 0, 0) + h * 60 * MIN + m * MIN // h:m Bangkok, 3 Oct
+    c.record('a', true, at(0, 5))
+    c.record('a', false, at(9, 59))
+    c.record('a', true, at(12, 0))
+    c.record('a', true, at(12, 30))
+    const s = c.stats(at(12, 45))
+    expect(s.perHalfHour).toHaveLength(48)
+    expect(s.perHalfHour[0]).toBe(1) // 00:00–00:30
+    expect(s.perHalfHour[19]).toBe(1) // 09:30–10:00
+    expect(s.perHalfHour[24]).toBe(1) // 12:00–12:30
+    expect(s.perHalfHour[25]).toBe(1) // 12:30–13:00
+    expect(s.perHalfHour.reduce((a, b) => a + b, 0)).toBe(s.today)
+  })
+
+  it('starts the half hours again at Bangkok midnight', () => {
+    const c = new BatFetchCounter()
+    const beforeMidnight = Date.UTC(2026, 9, 3, 16, 59, 0) // 23:59 Bangkok
+    c.record('a', true, beforeMidnight)
+    c.record('a', true, beforeMidnight + 2 * MIN) // 00:01, Oct 4
+    const s = c.stats(beforeMidnight + 2 * MIN)
+    expect(s.perHalfHour[0]).toBe(1)
+    expect(s.perHalfHour[47]).toBe(0)
+  })
+
   it('counts worker starts for the day', () => {
     const c = new BatFetchCounter()
     c.recordStart(NOON)
@@ -84,7 +110,19 @@ describe('bat-fetch stats persistence', () => {
       lastHour: 3,
       byKind: [{ kind: 'bracket', count: 2 }, { kind: 'player-global', count: 1 }],
     })
+    expect(after.stats(NOON + 2 * MIN).perHalfHour[24]).toBe(3)
     expect(readdirSync(path.dirname(file))).toEqual(['bat-fetch-stats.json'])
+  })
+
+  it('reads a file saved before half hours were counted', () => {
+    writeFileSync(file.replace('nested/', ''), JSON.stringify({
+      day: '2026-10-03', total: 5, failed: 0, starts: 1, byKind: { a: 5 }, minutes: [],
+    }))
+    const after = new BatFetchCounter()
+    loadBatFetchStats(after, file.replace('nested/', ''), NOON)
+    const s = after.stats(NOON)
+    expect(s.today).toBe(5)
+    expect(s.perHalfHour.every((n) => n === 0)).toBe(true)
   })
 
   it('keeps requests counted before the file was read', () => {

@@ -1,18 +1,24 @@
 import fs from 'fs'
 import path from 'path'
-import { dayOf } from './presence'
+import { dayOf, DAY_OFFSET_MS } from './presence'
 import { observeHigh } from './records'
 import { noteDaily } from './daily-history'
 
 // Counts upstream BAT requests for the /bmstats status page: today's total
-// (midnight to midnight, Bangkok), by kind, failures, and the past 60 minutes
-// minute by minute. Also counts worker starts, since a restarting worker is
+// (midnight to midnight, Bangkok), by kind, by half hour, failures, and the past 60
+// minutes minute by minute. Also counts worker starts, since a restarting worker is
 // the first sign something is wrong. Saved to disk so a restart keeps the day.
 //
 // Server-only. Fed by lib/bat-fetch, so it sees every BAT call.
 
 const MINUTE_MS = 60_000
 const WINDOW_MINUTES = 60
+const SLOT_MS = 30 * MINUTE_MS
+/** Half hours in a day. */
+export const DAY_SLOTS = 48
+
+/** The Bangkok half hour of the day, 0 (00:00–00:30) to 47 (23:30–24:00). */
+const slotOf = (now: number) => Math.floor(((now + DAY_OFFSET_MS) % 86_400_000) / SLOT_MS)
 
 export interface BatFetchSnapshot {
   day: string
@@ -22,6 +28,9 @@ export interface BatFetchSnapshot {
   byKind: Record<string, number>
   /** [minute since epoch, requests], only minutes inside the rolling hour. */
   minutes: Array<[number, number]>
+  /** Today's requests by Bangkok half hour, 48 values. Missing in files
+   *  saved before half hours were counted. */
+  halfHours?: number[]
 }
 
 export interface BatFetchStats {
@@ -34,6 +43,9 @@ export interface BatFetchStats {
   lastHour: number
   /** 60 values, oldest first; the last is the current, partial minute. */
   perMinute: number[]
+  /** 48 values, today's requests in each Bangkok half hour from midnight;
+   *  half hours still to come are 0. */
+  perHalfHour: number[]
 }
 
 export class BatFetchCounter {
@@ -43,10 +55,12 @@ export class BatFetchCounter {
   private starts = 0
   private byKind = new Map<string, number>()
   private minutes = new Map<number, number>()
+  private halfHours: number[] = new Array(DAY_SLOTS).fill(0)
 
   record(kind: string, ok: boolean, now: number): void {
     this.roll(now)
     this.total++
+    this.halfHours[slotOf(now)]++
     if (!ok) this.failed++
     this.byKind.set(kind, (this.byKind.get(kind) ?? 0) + 1)
     const minute = Math.floor(now / MINUTE_MS)
@@ -80,6 +94,7 @@ export class BatFetchCounter {
         .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)),
       lastHour: perMinute.reduce((sum, n) => sum + n, 0),
       perMinute,
+      perHalfHour: [...this.halfHours],
     }
   }
 
@@ -92,6 +107,7 @@ export class BatFetchCounter {
       starts: this.starts,
       byKind: Object.fromEntries(this.byKind),
       minutes: Array.from(this.minutes),
+      halfHours: [...this.halfHours],
     }
   }
 
@@ -111,6 +127,11 @@ export class BatFetchCounter {
     for (const [kind, count] of Object.entries(snap.byKind)) {
       this.byKind.set(kind, (this.byKind.get(kind) ?? 0) + count)
     }
+    if (Array.isArray(snap.halfHours) && snap.halfHours.length === DAY_SLOTS) {
+      snap.halfHours.forEach((count, slot) => {
+        if (typeof count === 'number' && count > 0) this.halfHours[slot] += count
+      })
+    }
   }
 
   private roll(now: number): void {
@@ -125,6 +146,7 @@ export class BatFetchCounter {
     this.failed = 0
     this.starts = 0
     this.byKind.clear()
+    this.halfHours.fill(0)
   }
 }
 

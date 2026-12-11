@@ -4144,6 +4144,20 @@ html.dark .pp-ev-chip.pp-active { background: rgba(52,211,153,0.16);
 .bms-col--on { background: var(--surface-2); }
 .bms-bar { width: 100%; background: var(--brand-fg); border-radius: 2px 2px 0 0; opacity: 0.85; }
 .bms-col--on .bms-bar { opacity: 1; }
+/* Day charts print each bar's value on top; the padding leaves room for the
+   tallest bar's label. */
+.bms-chart--labelled { padding-top: 16px; }
+.bms-chart--labelled .bms-bar { position: relative; }
+.bms-bar-value {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  margin-bottom: 2px; font-size: 10px; line-height: 1; color: var(--fg);
+  white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+@media (max-width: 900px) { .bms-bar-value { font-size: 8px; } }
+/* Requests charts on the Systems card: BAT blue, BWF red. */
+.bms-tone-bat .bms-bar { background: #2563eb; }
+html.dark .bms-tone-bat .bms-bar { background: #58a6ff; }
+.bms-tone-bwf .bms-bar { background: var(--red); }
 .bms-chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
 .bms-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
