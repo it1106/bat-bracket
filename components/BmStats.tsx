@@ -9,8 +9,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { setSearchAliases } from '@/lib/searchAliases'
 import { MAX_ANNOUNCEMENT } from '@/lib/announcements'
 import CountryDonut from '@/components/CountryDonut'
-import { countryName } from '@/lib/countryDonut'
-import PlatformDonut from '@/components/PlatformDonut'
+import { countryName, countrySlices } from '@/lib/countryDonut'
+import BreakdownBars from '@/components/BreakdownBars'
+import { platformSlices } from '@/lib/platformDonut'
 import { BmSummary, BmTimeline, type TimelineDeploy, type TimelineTournament } from '@/components/BmTimeline'
 import { useTheme } from '@/lib/ThemeContext'
 
@@ -706,62 +707,50 @@ export default function BmStats() {
           <Tile label="Peak today" value={num(visitors.peak)} note={visitors.peakAt ? `at ${clock(visitors.peakAt)}` : undefined} high={highs.peakOnline} highWithTime />
           <Tile label="Users today" value={num(visitors.users)} high={highs.usersDay} />
         </div>
-        <div className="bms-pair">
-          {visitors.countries && visitors.countries.length > 0 && (
-            <div>
-              <h3 className="bms-subtitle">Today&apos;s users by country</h3>
-              <CountryDonut countries={visitors.countries} noun="user" />
-              <p className="bms-note">
-                Each of today&apos;s {num(visitors.users)} users, by the country Cloudflare reported when they were
-                first seen. Unknown is a user seen before their country was being recorded.
-              </p>
-            </div>
-          )}
-          {visitors.platforms && visitors.platforms.length > 0 && (
-            <div>
-              <h3 className="bms-subtitle">Today&apos;s users by device</h3>
-              <PlatformDonut platforms={visitors.platforms} />
-              <p className="bms-note">
-                Each user by the operating system their browser reported when they were first seen. An iPad claims to
-                be a Mac, so it is told apart by the touch points its browser reports. Unknown is a user whose browser
-                we could not place, or who was last seen before devices were being recorded.
-              </p>
-            </div>
-          )}
-        </div>
-        <h3 className="bms-subtitle">Online now</h3>
-        {!visitors.onlineIds || visitors.onlineIds.length === 0 ? (
-          <p className="bms-note">Nobody online.</p>
-        ) : (
-          <>
-            <table className="bms-table">
-              <thead>
-                <tr>
-                  <th scope="col" className="bms-th">Visitor ID</th>
-                  <td className="bms-th">Country</td>
-                  <td className="bms-th">Device</td>
-                  <td className="bms-th">Last seen</td>
-                </tr>
-              </thead>
-              <tbody>
-                {visitors.onlineIds.map(({ id, lastSeenAt, platform, country }) => (
-                  <tr key={id}>
-                    <th scope="row" className="bms-id">{id}</th>
-                    <td>{country ? countryName(country) : '—'}</td>
-                    <td>{platform || '—'}</td>
-                    <td>{ago(status.generatedAt, lastSeenAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {visitors.onlineIds.length < visitors.online && (
-              <p className="bms-note">Showing the {visitors.onlineIds.length} most recent of {num(visitors.online)}.</p>
+        <div className="bms-cols3">
+          <div>
+            <h3 className="bms-subtitle">Online now</h3>
+            {!visitors.onlineIds || visitors.onlineIds.length === 0 ? (
+              <p className="bms-note">Nobody online.</p>
+            ) : (
+              <>
+                <ul className="bms-live" aria-label="Visitors online now">
+                  {visitors.onlineIds.map(({ id, lastSeenAt, platform, country }) => (
+                    <li key={id} className="bms-live-row">
+                      <span className="bms-dot bms-live-dot" aria-hidden="true" />
+                      <span className="bms-live-who">
+                        {country ? countryName(country) : 'Unknown'} · {platform || 'Unknown'}
+                        {' '}<span className="bms-id bms-live-id" title={id}>{id.slice(0, 8)}…</span>
+                      </span>
+                      <span className="bms-live-ago">{ago(status.generatedAt, lastSeenAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {visitors.onlineIds.length < visitors.online && (
+                  <p className="bms-note">Showing the {visitors.onlineIds.length} most recent of {num(visitors.online)}.</p>
+                )}
+              </>
             )}
-            <p className="bms-note">
-              The ID is the one each browser sends to PostHog. A visitor stays listed for two minutes after their last ping.
-            </p>
-          </>
-        )}
+          </div>
+          <div>
+            <h3 className="bms-subtitle">Today&apos;s users by country</h3>
+            {visitors.countries && visitors.countries.length > 0
+              ? <BreakdownBars slices={countrySlices(visitors.countries)} label="Today's users by country" />
+              : <p className="bms-note">No users yet today.</p>}
+          </div>
+          <div>
+            <h3 className="bms-subtitle">Today&apos;s users by device</h3>
+            {visitors.platforms && visitors.platforms.length > 0
+              ? <BreakdownBars slices={platformSlices(visitors.platforms)} label="Today's users by device" />
+              : <p className="bms-note">No users yet today.</p>}
+          </div>
+        </div>
+        <p className="bms-note">
+          Each of today&apos;s users is counted once, by the country Cloudflare and the operating system their browser
+          reported when they were first seen (an iPad claims to be a Mac, so it is told apart by its touch points).
+          Unknown is a user seen before these were recorded, or one we could not place. Online means a ping in the past
+          two minutes; the short ID is the start of the one each browser sends to PostHog.
+        </p>
       </Card>
 
     </>

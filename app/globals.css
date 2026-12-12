@@ -4239,8 +4239,24 @@ html.dark .bms-donut-wrap {
   --bms-c6: #8b6ae0; --bms-c7: #4ebbe8;
 }
 .bms-donut { flex: 0 0 150px; width: 150px; }
-/* Two breakdowns side by side (users by country and by device); one column on phones. */
-.bms-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px 40px; }
+/* Visitors: online now, users by country, users by device side by side; stacked on narrow screens. */
+.bms-cols3 { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 8px 36px; }
+@media (max-width: 1100px) { .bms-cols3 { grid-template-columns: 1fr; } }
+.bms-live, .bms-bars { list-style: none; margin: 0; padding: 0; }
+.bms-live-row, .bms-bars-row { display: grid; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.bms-live-row:last-child, .bms-bars-row:last-child { border-bottom: 0; }
+.bms-live-row { grid-template-columns: 10px 1fr auto; }
+.bms-live-dot { background: var(--win-fg); }
+.bms-live-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bms-live-id { font-size: 12px; color: var(--muted); }
+.bms-live-ago { color: var(--muted); font-variant-numeric: tabular-nums; }
+.bms-donut-wrap.bms-bars { display: block; }
+.bms-bars-row { grid-template-columns: minmax(90px, 130px) 1fr 44px 52px; }
+.bms-bars-track { display: block; margin: 0; }
+.bms-bars-track > .bms-fill { display: block; }
+.bms-bars-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bms-bars-num { text-align: right; font-variant-numeric: tabular-nums; }
+.bms-bars-share { color: var(--muted); }
 .bms-donut svg { display: block; width: 100%; height: auto; }
 .bms-donut-side { flex: 1 1 240px; min-width: 0; }
 .bms-donut-arc { transition: opacity 120ms ease-out; cursor: default; }
