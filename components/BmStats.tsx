@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { setSearchAliases } from '@/lib/searchAliases'
 import { MAX_ANNOUNCEMENT } from '@/lib/announcements'
 import CountryDonut from '@/components/CountryDonut'
+import { countryName } from '@/lib/countryDonut'
 import PlatformDonut from '@/components/PlatformDonut'
 import { BmSummary, BmTimeline, type TimelineDeploy, type TimelineTournament } from '@/components/BmTimeline'
 import { useTheme } from '@/lib/ThemeContext'
@@ -126,7 +127,7 @@ interface Status {
     users: number
     countries?: Array<{ country: string; count: number }>
     platforms?: Array<{ platform: string; count: number }>
-    onlineIds?: Array<{ id: string; lastSeenAt: string; platform?: string }>
+    onlineIds?: Array<{ id: string; lastSeenAt: string; platform?: string; country?: string }>
   }
 }
 
@@ -737,14 +738,16 @@ export default function BmStats() {
               <thead>
                 <tr>
                   <th scope="col" className="bms-th">Visitor ID</th>
+                  <td className="bms-th">Country</td>
                   <td className="bms-th">Device</td>
                   <td className="bms-th">Last seen</td>
                 </tr>
               </thead>
               <tbody>
-                {visitors.onlineIds.map(({ id, lastSeenAt, platform }) => (
+                {visitors.onlineIds.map(({ id, lastSeenAt, platform, country }) => (
                   <tr key={id}>
                     <th scope="row" className="bms-id">{id}</th>
+                    <td>{country ? countryName(country) : '—'}</td>
                     <td>{platform || '—'}</td>
                     <td>{ago(status.generatedAt, lastSeenAt)}</td>
                   </tr>

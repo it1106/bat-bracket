@@ -95,13 +95,14 @@ export class PresenceStore {
   }
 
   /** The devices online right now, most recently seen first, each with the
-   *  platform today's first heartbeat from it reported ('' if none did). */
-  online(now: number): Array<{ id: string; lastSeen: number; platform: DeviceOs }> {
+   *  platform and country first reported for it today ('' where none was). */
+  online(now: number): Array<{ id: string; lastSeen: number; platform: DeviceOs; country: string }> {
     this.count(now)
     return Array.from(this.lastSeen, ([id, lastSeen]) => ({
       id,
       lastSeen,
       platform: this.seenToday.get(id)?.platform ?? '',
+      country: this.seenToday.get(id)?.country ?? '',
     })).reverse()
   }
 

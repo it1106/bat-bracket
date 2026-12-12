@@ -87,17 +87,17 @@ describe("today's users by device", () => {
     expect(s.usersByPlatform(NOON)).toEqual([{ platform: UNKNOWN_PLATFORM, count: 2 }])
   })
 
-  it('names the platform of each device online now', () => {
+  it('names the platform and country of each device online now', () => {
     const s = new PresenceStore()
     s.touch('device-aaaa', NOON, 'TH', 'iPadOS')
     s.touch('device-bbbb', NOON + 1000, 'TH')
     expect(s.online(NOON + 2000)).toEqual([
-      { id: 'device-bbbb', lastSeen: NOON + 1000, platform: '' },
-      { id: 'device-aaaa', lastSeen: NOON, platform: 'iPadOS' },
+      { id: 'device-bbbb', lastSeen: NOON + 1000, platform: '', country: 'TH' },
+      { id: 'device-aaaa', lastSeen: NOON, platform: 'iPadOS', country: 'TH' },
     ])
   })
 
-  it('still names the platform of a device restored from a snapshot', () => {
+  it('still names the platform and country of a device restored from a snapshot', () => {
     const a = new PresenceStore()
     a.touch('device-aaaa', NOON, 'TH', 'Android')
     const b = new PresenceStore()
@@ -105,6 +105,6 @@ describe("today's users by device", () => {
     // Restored devices are not online until they ping again.
     expect(b.online(NOON)).toEqual([])
     b.touch('device-aaaa', NOON + 1000)
-    expect(b.online(NOON + 1000)).toEqual([{ id: 'device-aaaa', lastSeen: NOON + 1000, platform: 'Android' }])
+    expect(b.online(NOON + 1000)).toEqual([{ id: 'device-aaaa', lastSeen: NOON + 1000, platform: 'Android', country: 'TH' }])
   })
 })
