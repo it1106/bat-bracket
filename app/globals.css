@@ -4239,6 +4239,8 @@ html.dark .bms-donut-wrap {
   --bms-c6: #8b6ae0; --bms-c7: #4ebbe8;
 }
 .bms-donut { flex: 0 0 150px; width: 150px; }
+/* Two breakdowns side by side (users by country and by device); one column on phones. */
+.bms-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px 40px; }
 .bms-donut svg { display: block; width: 100%; height: auto; }
 .bms-donut-side { flex: 1 1 240px; min-width: 0; }
 .bms-donut-arc { transition: opacity 120ms ease-out; cursor: default; }

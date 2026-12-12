@@ -600,7 +600,7 @@ function LoginForm({ onLoggedIn }: { onLoggedIn: () => void }) {
   )
 }
 
-type MoreSection = 'visitors' | 'site' | 'pages' | 'alerts' | 'history' | 'bat' | 'server'
+type MoreSection = 'site' | 'pages' | 'alerts' | 'history' | 'bat' | 'server'
 const RECENT_OUTAGES_SHOWN = 3
 
 /** The "?" button from /leaderboards: the explanation shows on hover, or on a
@@ -705,18 +705,29 @@ export default function BmStats() {
           <Tile label="Peak today" value={num(visitors.peak)} note={visitors.peakAt ? `at ${clock(visitors.peakAt)}` : undefined} high={highs.peakOnline} highWithTime />
           <Tile label="Users today" value={num(visitors.users)} high={highs.usersDay} />
         </div>
-        {visitors.platforms && visitors.platforms.length > 0 && (
-          <>
-            <h3 className="bms-subtitle">Today&apos;s users by device</h3>
-            <PlatformDonut platforms={visitors.platforms} />
-            <p className="bms-note">
-              Each of today&apos;s {num(visitors.users)} users, by the operating system their browser reported when
-              they were first seen. An iPad claims to be a Mac, so it is told apart by the touch points its browser
-              reports. Unknown is a user whose browser we could not place, or who was last seen before devices were
-              being recorded.
-            </p>
-          </>
-        )}
+        <div className="bms-pair">
+          {visitors.countries && visitors.countries.length > 0 && (
+            <div>
+              <h3 className="bms-subtitle">Today&apos;s users by country</h3>
+              <CountryDonut countries={visitors.countries} noun="user" />
+              <p className="bms-note">
+                Each of today&apos;s {num(visitors.users)} users, by the country Cloudflare reported when they were
+                first seen. Unknown is a user seen before their country was being recorded.
+              </p>
+            </div>
+          )}
+          {visitors.platforms && visitors.platforms.length > 0 && (
+            <div>
+              <h3 className="bms-subtitle">Today&apos;s users by device</h3>
+              <PlatformDonut platforms={visitors.platforms} />
+              <p className="bms-note">
+                Each user by the operating system their browser reported when they were first seen. An iPad claims to
+                be a Mac, so it is told apart by the touch points its browser reports. Unknown is a user whose browser
+                we could not place, or who was last seen before devices were being recorded.
+              </p>
+            </div>
+          )}
+        </div>
         <h3 className="bms-subtitle">Online now</h3>
         {!visitors.onlineIds || visitors.onlineIds.length === 0 ? (
           <p className="bms-note">Nobody online.</p>
@@ -1016,16 +1027,6 @@ export default function BmStats() {
             </table>
           </div>
           <p className="bms-note">A dash means that figure was not being counted on that day.</p>
-          {visitors.countries && visitors.countries.length > 0 && (
-            <>
-              <h3 className="bms-subtitle">Today&apos;s users by country</h3>
-              <CountryDonut countries={visitors.countries} noun="user" />
-              <p className="bms-note">
-                Each of today&apos;s {num(visitors.users)} users, by the country Cloudflare reported when they were
-                first seen. Unknown is a user seen before their country was being recorded.
-              </p>
-            </>
-          )}
         </Card>
       )}
 
@@ -1225,7 +1226,6 @@ export default function BmStats() {
   }
 
   const MORE: Array<{ id: MoreSection; label: string; body: React.ReactNode }> = [
-    { id: 'visitors', label: 'Visitors', body: VISITORS },
     { id: 'site', label: 'Site requests', body: SITE },
     { id: 'pages', label: 'Page loads', body: PAGES },
     { id: 'alerts', label: 'Match alerts', body: PUSH },
@@ -1261,6 +1261,8 @@ export default function BmStats() {
         totals={{ pages: pages?.today, site: site?.today, bat: bat.today, bwf: bwf?.today }}
         highs={highs}
       />
+
+      {VISITORS}
 
       <section className="bms-card bms-systems" aria-label="Systems">
         <SystemRow name="Server" state={serverLevel.label} color={serverLevel.color}>
