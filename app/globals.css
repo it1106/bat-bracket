@@ -4288,7 +4288,7 @@ circle.bms-c6 { stroke: var(--bms-c6); } circle.bms-c7 { stroke: var(--bms-c7); 
 .bms-tl-readout { margin-bottom: 6px; }
 .bms-tl { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 16px; }
 .bms-tl-lane { display: contents; }
-.bms-tl-lane > * { border-top: 1px solid var(--border); padding: 6px 0; }
+.bms-tl-lane > * { border-top: 1px solid var(--border); padding: 14px 0; }
 .bms-tl-name { font-size: 13px; font-weight: 600; color: var(--fg); padding-top: 6px; }
 .bms-tl-name small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bms-tl-track { position: relative; min-width: 0; }

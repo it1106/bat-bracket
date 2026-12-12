@@ -109,7 +109,7 @@ function Track({ lanes, spans, marks, columns, hovered, onHover, axis }: {
           <div key={lane.name} className="bms-tl-lane">
             <div className="bms-tl-name">{lane.name}{lane.notes.map((n) => <small key={n}>{n}</small>)}</div>
             <div className={`bms-tl-track${lane.tone ? ` bms-tone-${lane.tone}` : ''}`}>
-              <div className="bms-chart" style={{ height: lane.height ?? 58 }}>
+              <div className="bms-chart" style={{ height: lane.height ?? 100 }}>
                 {lane.values.map((n, i) => (
                   <div
                     key={i}
