@@ -208,8 +208,11 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
       const i = col(day)
       const min = downMinutes[day] ?? 0
       if (min >= BIG_OUTAGE_MIN) marks.push({ at: (i + 0.1) / n, to: (i + 0.9) / n, kind: 'outage', pin: `${num(min)} min`, line: true })
-      else if (min > 0) marks.push({ at: (i + 0.5) / n, kind: 'outage' })
-      if (deploysByDay.has(day)) marks.push({ at: (i + 0.5) / n, kind: 'deploy' })
+      // A day with both a short outage and a deploy shows the two ticks side
+      // by side, outage on the left; alone, a tick sits mid-day.
+      const both = min > 0 && min < BIG_OUTAGE_MIN && deploysByDay.has(day)
+      if (min > 0 && min < BIG_OUTAGE_MIN) marks.push({ at: (i + (both ? 0.3 : 0.5)) / n, kind: 'outage' })
+      if (deploysByDay.has(day)) marks.push({ at: (i + (both ? 0.7 : 0.5)) / n, kind: 'deploy' })
     }
     // Pins on neighbouring days would overlap: keep the longer outage's.
     for (const m of marks) {
