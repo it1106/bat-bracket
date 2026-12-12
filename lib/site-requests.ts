@@ -1,5 +1,6 @@
 import { sharedCounter } from './bat-fetch-stats'
 import { noteDaily } from './daily-history'
+import { observeHigh } from './records'
 
 // How fast the site answers its visitors, for /bmstats: the data requests a
 // page makes (schedules, brackets, players …) over the past 60 minutes, and
@@ -89,7 +90,10 @@ export function recordSiteRequest(url: string | undefined, status: number, ms: n
   if (!route) return
   window_.add(route, status, ms, Date.now())
   today.record(route, status < 500)
-  noteDaily('site', today.totals().today)
+  const totals = today.totals()
+  noteDaily('site', totals.today)
+  observeHigh('siteDay', totals.today)
+  observeHigh('siteHour', totals.lastHour)
 }
 
 /** One row of the dashboard's request table: today's count (midnight to
@@ -119,12 +123,14 @@ export function withTodayCounts(
     .sort((a, b) => b.today - a.today || b.count - a.count || a.route.localeCompare(b.route))
 }
 
-export function getSiteStats(): Omit<SiteStats, 'byRoute'> & { today: number; errorsToday: number; byRoute: SiteRouteRow[] } {
+export function getSiteStats(): Omit<SiteStats, 'byRoute'> & { today: number; errorsToday: number; byRoute: SiteRouteRow[]; perHalfHour: number[] } {
   const totals = today.totals()
   const hour = window_.stats(Date.now())
+  const day = today.stats()
   return {
     ...hour,
-    byRoute: withTodayCounts(hour.byRoute, today.stats().byKind),
+    byRoute: withTodayCounts(hour.byRoute, day.byKind),
+    perHalfHour: day.perHalfHour,
     today: totals.today,
     errorsToday: totals.failedToday,
   }

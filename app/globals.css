@@ -4144,17 +4144,7 @@ html.dark .pp-ev-chip.pp-active { background: rgba(52,211,153,0.16);
 .bms-col--on { background: var(--surface-2); }
 .bms-bar { width: 100%; background: var(--brand-fg); border-radius: 2px 2px 0 0; opacity: 0.85; }
 .bms-col--on .bms-bar { opacity: 1; }
-/* Day charts print each bar's value on top; the padding leaves room for the
-   tallest bar's label. */
-.bms-chart--labelled { padding-top: 16px; }
-.bms-chart--labelled .bms-bar { position: relative; }
-.bms-bar-value {
-  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
-  margin-bottom: 2px; font-size: 10px; line-height: 1; color: var(--fg);
-  white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none;
-}
-@media (max-width: 900px) { .bms-bar-value { font-size: 8px; } }
-/* Requests charts on the Systems card: BAT blue, BWF red. */
+/* Requests lanes on the timeline: BAT blue, BWF (and BAT failures) red. */
 .bms-tone-bat .bms-bar { background: #2563eb; }
 html.dark .bms-tone-bat .bms-bar { background: #58a6ff; }
 .bms-tone-bwf .bms-bar { background: var(--red); }
@@ -4279,18 +4269,69 @@ circle.bms-c6 { stroke: var(--bms-c6); } circle.bms-c7 { stroke: var(--bms-c7); 
 .bms-system + .bms-system { border-top: 1px solid var(--border); }
 .bms-system-name { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
 .bms-system-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.bms-row-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
-.bms-row-split .bms-chart { height: 90px; }
 .bms-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bms-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bms-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .bms-row-tiles .bms-high { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bms-trend { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+
+/* Summary sentence at the top. */
+.bms-summary { display: flex; flex-direction: row; align-items: flex-start; gap: 14px; padding: 20px 24px; }
+.bms-summary .bms-dot { width: 12px; height: 12px; margin-top: 10px; flex: none; }
+.bms-summary-text { margin: 0; font-size: 22px; line-height: 1.45; font-weight: 500; color: var(--fg); }
+.bms-summary-text b { font-weight: 800; }
+
+/* The shared timeline: a name column, then tracks that share one x-axis.
+   Events (tournament spans, pins and ticks) sit above the lanes; lines and
+   shading for deploys and long outages run through every lane. */
+.bms-tl-head-right { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; justify-content: flex-end; }
+.bms-tl-readout { margin-bottom: 6px; }
+.bms-tl { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 16px; }
+.bms-tl-lane { display: contents; }
+.bms-tl-lane > * { border-top: 1px solid var(--border); padding: 6px 0; }
+.bms-tl-name { font-size: 13px; font-weight: 600; color: var(--fg); padding-top: 6px; }
+.bms-tl-name small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bms-tl-track { position: relative; min-width: 0; }
+.bms-tl-track .bms-chart { margin-top: 0; }
+/* In dark mode the brand colour is blue, like BAT's lane: keep the other lanes grey. */
+html.dark .bms-tl-track:not(.bms-tone-bat):not(.bms-tone-bwf) .bms-bar { background: #8b949e; }
+.bms-tl-spans { position: relative; }
+.bms-tl-span {
+  position: absolute; height: 22px; border-radius: 4px;
+  background: color-mix(in srgb, var(--track-fg) 16%, transparent); border-left: 3px solid var(--track-fg);
+}
+.bms-tl-span--bwf { background: color-mix(in srgb, var(--red) 12%, transparent); border-left-color: var(--red); }
+.bms-tl-span-label { position: absolute; font-size: 12px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); pointer-events: none; }
+.bms-tl-marks { position: relative; height: 24px; }
+.bms-tl-pin { position: absolute; top: 3px; transform: translateX(-50%); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 9px; white-space: nowrap; color: #fff; z-index: 2; }
+.bms-tl-pin--deploy { background: var(--brand-fg); }
+.bms-tl-pin--outage { background: var(--red); }
+html.dark .bms-tl-pin--deploy { background: var(--brand); }
+.bms-tl-tick { position: absolute; top: 7px; width: 3px; height: 12px; border-radius: 1px; transform: translateX(-50%); }
+.bms-tl-tick--deploy { background: var(--brand-fg); opacity: 0.7; }
+.bms-tl-tick--outage { background: var(--red); opacity: 0.8; }
+html.dark .bms-tl-tick--deploy { background: var(--brand); }
+.bms-tl-line { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
+.bms-tl-line--deploy { border-left: 2px dashed var(--brand-fg); opacity: 0.55; }
+html.dark .bms-tl-line--deploy { border-left-color: var(--brand); }
+.bms-tl-line--outage { background: color-mix(in srgb, var(--red) 14%, transparent); }
+.bms-tl-hover { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--fg) 7%, transparent); pointer-events: none; }
+.bms-tl-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--muted); align-items: center; }
+.bms-tl-key { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+.bms-tl-key--bat { background: color-mix(in srgb, var(--track-fg) 30%, transparent); border-left: 3px solid var(--track-fg); }
+.bms-tl-key--bwf { background: color-mix(in srgb, var(--red) 20%, transparent); border-left: 3px solid var(--red); }
+.bms-tl-key--deploy { width: 0; border-left: 2px dashed var(--brand-fg); border-radius: 0; }
+.bms-tl-key--outage { background: color-mix(in srgb, var(--red) 30%, transparent); }
 .bms-more { gap: 14px; }
 @media (max-width: 900px) {
   .bms-system { grid-template-columns: 1fr; gap: 10px; }
   .bms-system-name { flex-direction: row; align-items: center; justify-content: space-between; }
-  .bms-row-split, .bms-trend { grid-template-columns: 1fr; }
-  .bms-cols-3, .bms-cols-4 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .bms-cols-3, .bms-cols-4, .bms-cols-6 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .bms-summary { padding: 16px; }
+  .bms-summary-text { font-size: 17px; }
+  .bms-tl { grid-template-columns: 76px minmax(0, 1fr); column-gap: 8px; }
+  .bms-tl-name { font-size: 12px; }
+  .bms-tl-name small { font-size: 11px; }
+  .bms-tl-legend { display: none; }
   .bms-row-tiles .bms-high { white-space: normal; }
   .bms-wide .bms-header-row { flex-wrap: wrap; }
   .bms-header-actions { justify-content: flex-start; }

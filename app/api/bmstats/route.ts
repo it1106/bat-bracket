@@ -25,6 +25,8 @@ import { CPU_SAMPLE_MS } from '@/lib/server-status'
 import { presence } from '@/lib/presence'
 import { ensurePresenceLoaded } from '@/lib/presence-persist'
 import { isLoggedIn } from '@/lib/bmstats-auth'
+import { getDeploys } from '@/lib/deploys'
+import { getTimelineTournaments } from '@/lib/timeline-tournaments'
 
 export const dynamic = 'force-dynamic'
 
@@ -44,13 +46,16 @@ export async function GET(request: Request) {
     )
   }
   ensurePresenceLoaded()
-  const [server, browser, diskEntries, pushRecords, discovered, recentSends] = await Promise.all([
+  const todayIso = getTodayIso()
+  const monthAgo = new Date(Date.parse(todayIso) - (HISTORY_DAYS - 1) * 86_400_000).toISOString().slice(0, 10)
+  const [server, browser, diskEntries, pushRecords, discovered, recentSends, tournaments] = await Promise.all([
     getServerStatus(),
     getBrowserUsage(CPU_SAMPLE_MS),
     getDiskUsage(),
     listRecords(),
     loadDiscovered().catch(() => null),
     readRecentSends(),
+    getTimelineTournaments(monthAgo, todayIso).catch(() => []),
   ])
   // Most live tournaments are not in public/tournaments.txt: the site finds
   // them itself. Same two sources, same precedence, as alertTournaments().
@@ -76,11 +81,12 @@ export async function GET(request: Request) {
       pages: getPageviewStats(),
       highs: getAllTimeHighs(),
       history: getDailyHistory(HISTORY_DAYS),
+      timeline: { deploys: getDeploys(), tournaments },
       latency: getBatLatency(),
       restarts: getRestartInfo(),
       memoryLimitBytes: memoryLimitBytes(),
       playerCache: getPlayerCacheStats(),
-      push: { ...getPushStats(getTodayIso()), devices, deviceTotal, recentSends },
+      push: { ...getPushStats(todayIso), devices, deviceTotal, recentSends },
       site: { ...getSiteStats(), countries: getCountryStats() },
       browser,
       bwf: getBwfFetchStats(),

@@ -94,3 +94,18 @@ describe('BatFetchCounter totals', () => {
     expect(c.totals(T1 + 2000)).toEqual({ today: 3, failedToday: 1, lastHour: 2 })
   })
 })
+
+describe('Records.seedFromHistory', () => {
+  it('takes the best saved day for each daily figure, dated that day', () => {
+    const r = new Records()
+    r.observe('usersDay', 900, T1)
+    r.seedFromHistory([
+      { day: '2026-12-07', site: 85_059, users: 506, pages: 2_217 },
+      { day: '2026-12-08', site: 84_398, users: 545 },
+    ])
+    const all = r.all()
+    expect(all.siteDay).toEqual({ value: 85_059, at: '2026-12-07T05:00:00.000Z' }) // noon Bangkok
+    expect(all.pagesDay?.value).toBe(2_217)
+    expect(all.usersDay).toEqual({ value: 900, at: iso(T1) }) // a higher high already held stays
+  })
+})

@@ -10,6 +10,7 @@ import { setSearchAliases } from '@/lib/searchAliases'
 import { MAX_ANNOUNCEMENT } from '@/lib/announcements'
 import CountryDonut from '@/components/CountryDonut'
 import PlatformDonut from '@/components/PlatformDonut'
+import { BmSummary, BmTimeline, type TimelineDeploy, type TimelineTournament } from '@/components/BmTimeline'
 import { useTheme } from '@/lib/ThemeContext'
 
 const REFRESH_MS = 10_000
@@ -45,7 +46,9 @@ interface Status {
     byKind: Array<{ kind: string; count: number }>
     lastHour: number
     perMinute: number[]
+    perHalfHour?: number[]
   }
+  timeline?: { deploys: TimelineDeploy[]; tournaments: TimelineTournament[] }
   highs?: Partial<Record<HighKey, { value: number; at: string }>>
   history?: Array<{ day: string; users?: number; peak?: number; pages?: number; site?: number; bat?: number; batFailed?: number; bwf?: number }>
   latency?: { count: number; medianMs: number | null; p95Ms: number | null; maxMs: number | null; slow: number }
@@ -102,6 +105,7 @@ interface Status {
     errors: number
     today: number
     errorsToday: number
+    perHalfHour?: number[]
     byRoute: Array<{ route: string; today?: number; count: number; medianMs: number | null; p95Ms: number | null; errors: number }>
     countries?: Array<{ country: string; count: number }>
   }
@@ -126,7 +130,7 @@ interface Status {
   }
 }
 
-type HighKey = 'batDay' | 'batHour' | 'batFailedDay' | 'bwfDay' | 'bwfHour' | 'bwfFailedDay' | 'pagesDay' | 'pagesHour' | 'peakOnline' | 'usersDay' | 'diskUsed'
+type HighKey = 'batDay' | 'batHour' | 'batFailedDay' | 'bwfDay' | 'bwfHour' | 'bwfFailedDay' | 'pagesDay' | 'pagesHour' | 'siteDay' | 'siteHour' | 'peakOnline' | 'usersDay' | 'diskUsed'
 
 const num = (n: number) => n.toLocaleString('en-US')
 
@@ -597,7 +601,6 @@ function LoginForm({ onLoggedIn }: { onLoggedIn: () => void }) {
 }
 
 type MoreSection = 'visitors' | 'site' | 'pages' | 'alerts' | 'history' | 'bat' | 'server'
-type DayMetric = 'requests' | 'failed' | 'down'
 const RECENT_OUTAGES_SHOWN = 3
 
 /** The "?" button from /leaderboards: the explanation shows on hover, or on a
@@ -634,97 +637,10 @@ function SystemRow({ name, state, color, help, children }: {
   )
 }
 
-/** Today's requests in each Bangkok half hour from midnight: 48 bars, the
- *  half hours still to come left empty, drawn like the per-minute charts. */
-function DayChartBySlot({ perHalfHour, total, generatedAt, label }: {
-  perHalfHour: number[]
-  /** Today's total, to tell how many requests have no slot (counted before slots were). */
-  total: number
-  generatedAt: string
-  label: string
-}) {
-  const [hovered, setHovered] = useState<number | null>(null)
-  const max = Math.max(1, ...perHalfHour)
-  const at = (slot: number) => `${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}`
-  const span = (slot: number) => `${at(slot)}–${slot === perHalfHour.length - 1 ? '24:00' : at(slot + 1)}`
-  const [hh, mm] = clock(generatedAt).split(':').map(Number)
-  const nowSlot = hh * 2 + (mm >= 30 ? 1 : 0)
-  const peak = perHalfHour.indexOf(Math.max(...perHalfHour))
-  const unsplit = Math.max(0, total - perHalfHour.reduce((sum, n) => sum + n, 0))
-  const readout = hovered === null
-    ? `Today, per 30 minutes · busiest ${span(peak)}: ${num(perHalfHour[peak])}${unsplit > 0 ? ` · ${num(unsplit)} earlier not split by time` : ''}`
-    : hovered > nowSlot
-      ? `${span(hovered)} — still to come`
-      : `${span(hovered)} — ${num(perHalfHour[hovered])} request${perHalfHour[hovered] === 1 ? '' : 's'}${hovered === nowSlot ? ' so far' : ''}`
-  return (
-    <div>
-      <div className="bms-chart-readout" aria-live="off">{readout}</div>
-      <div className="bms-chart" role="img" aria-label={`${label} today, per 30 minutes. ${readout}.`} onMouseLeave={() => setHovered(null)}>
-        <span className="bms-chart-max">{num(max)}</span>
-        {perHalfHour.map((n, slot) => (
-          <div
-            key={slot}
-            className={`bms-col${hovered === slot ? ' bms-col--on' : ''}`}
-            onMouseEnter={() => setHovered(slot)}
-            onClick={() => setHovered(slot)}
-          >
-            <div className="bms-bar" style={{ height: n === 0 ? 0 : `max(2px, ${(n / max) * 100}%)` }} />
-          </div>
-        ))}
-      </div>
-      <div className="bms-chart-axis">
-        <span>00:00</span>
-        <span>12:00</span>
-        <span>24:00</span>
-      </div>
-    </div>
-  )
-}
 
 /** One bar per day, oldest first, drawn like the per-minute charts. A day with
  *  no figure (not counted then) has no bar. */
-/** A bar label short enough to sit over a narrow bar: 940, 17.2k, 1.3M. */
-function compact(n: number): string {
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, '')}k`
-  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-}
 
-function DayChart({ rows, label }: { rows: Array<{ day: string; value: number | undefined }>; label: string }) {
-  const [hovered, setHovered] = useState<number | null>(null)
-  const values = rows.map((r) => r.value ?? 0)
-  const max = Math.max(1, ...values)
-  const short = (day: string) => dateOf(`${day}T12:00:00+07:00`, false).replace(/ \d{4}$/, '')
-  const peak = values.indexOf(Math.max(...values))
-  const shown = hovered ?? peak
-  const readout = hovered === null
-    ? `Highest: ${num(values[peak])} on ${short(rows[peak].day)}`
-    : `${short(rows[shown].day)} — ${rows[shown].value === undefined ? 'not counted' : num(rows[shown].value as number)}`
-  return (
-    <div>
-      <div className="bms-chart-readout" aria-live="off">{readout}</div>
-      <div className="bms-chart bms-chart--labelled" role="img" aria-label={`${label}. ${readout}.`} onMouseLeave={() => setHovered(null)}>
-        {rows.map((r, i) => (
-          <div
-            key={r.day}
-            className={`bms-col${hovered === i ? ' bms-col--on' : ''}`}
-            onMouseEnter={() => setHovered(i)}
-            onClick={() => setHovered(i)}
-          >
-            <div className="bms-bar" style={{ height: !r.value ? 0 : `max(2px, ${(r.value / max) * 100}%)` }}>
-              {!!r.value && <span className="bms-bar-value" aria-hidden="true">{compact(r.value)}</span>}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="bms-chart-axis">
-        <span>{short(rows[0].day)}</span>
-        <span>{short(rows[Math.floor(rows.length / 2)].day)}</span>
-        <span>{short(rows[rows.length - 1].day)}</span>
-      </div>
-    </div>
-  )
-}
 
 export default function BmStats() {
   const [status, setStatus] = useState<Status | null>(null)
@@ -732,7 +648,6 @@ export default function BmStats() {
   const [needsLogin, setNeedsLogin] = useState(false)
   const [view, setView] = useState<'status' | 'admin'>('status')
   const [more, setMore] = useState<MoreSection | null>(null)
-  const [dayMetric, setDayMetric] = useState<DayMetric>('requests')
 
   const load = useCallback(async () => {
     try {
@@ -846,7 +761,8 @@ export default function BmStats() {
             site feels to them. Heartbeats and this page are left out.
           </p>
           <div className="bms-grid">
-            <Tile label="Past 60 minutes" value={num(site.count)} note={`${num(site.today)} today`} />
+            <Tile label="Today" value={num(site.today)} note="since midnight" high={highs.siteDay} />
+            <Tile label="Past 60 minutes" value={num(site.count)} high={highs.siteHour} highWithTime />
             <Tile label="Typical" value={millis(site.medianMs)} note="half of requests were faster" />
             <Tile label="Slowest 5%" value={millis(site.p95Ms)} note={`${num(site.slow)} took over 3 seconds`} />
             <Tile label="Errors" value={num(site.errors)} note={`${num(site.errorsToday)} today · server errors only`} />
@@ -1277,7 +1193,6 @@ export default function BmStats() {
   const bwfFailing = (bwf?.failedToday ?? 0) > 0
   const browserUp = !!browser && browser.processes > 0
   const lastMinute = (perMinute: number[]) => num(perMinute[perMinute.length - 1] ?? 0)
-  const days = [...history].reverse()
 
   const header = (
     <header className="bms-header">
@@ -1320,15 +1235,31 @@ export default function BmStats() {
   ]
   const openMore = MORE.find((m) => m.id === more)
 
-  const DAY_METRICS: Record<DayMetric, { label: string; value: (day: string, row: (typeof history)[number]) => number | undefined }> = {
-    requests: { label: 'Requests', value: (_day, row) => row.bat },
-    failed: { label: 'Failed', value: (_day, row) => row.batFailed },
-    down: { label: 'Minutes down', value: (day) => downOn(day) },
-  }
 
   return (
     <div className="bms bms-wide">
       {header}
+
+      <BmSummary
+        today={bat.day}
+        users={visitors.users}
+        bat={{ today: bat.today, failedToday: bat.failedToday, down: !!outages?.current }}
+        bwfFailedToday={bwf?.failedToday ?? 0}
+        meters={[{ name: 'CPU', percent: cpu.percent }, { name: 'memory', percent: memPct }, ...(disk ? [{ name: 'disk', percent: diskPct }] : [])]}
+        tournaments={status.timeline?.tournaments ?? []}
+      />
+
+      <BmTimeline
+        generatedAt={status.generatedAt}
+        today={bat.day}
+        history={history}
+        downMinutes={outages?.downMinutes ?? {}}
+        outages={outages ? [...(outages.current ? [{ ...outages.current, end: null }] : []), ...outages.recent] : []}
+        deploys={status.timeline?.deploys ?? []}
+        tournaments={status.timeline?.tournaments ?? []}
+        slots={{ pages: pages?.perHalfHour, site: site?.perHalfHour, bat: bat.perHalfHour, bwf: bwf?.perHalfHour }}
+        totals={{ pages: pages?.today, site: site?.today, bat: bat.today, bwf: bwf?.today }}
+      />
 
       <section className="bms-card bms-systems" aria-label="Systems">
         <SystemRow name="Server" state={serverLevel.label} color={serverLevel.color}>
@@ -1365,20 +1296,13 @@ export default function BmStats() {
               Visitors are seeing saved copies.
             </p>
           )}
-          <div className="bms-row-split">
-            <div className="bms-grid bms-row-tiles bms-cols-3">
-              <Tile label="Today" value={num(bat.today)} note="since midnight" high={highs.batDay} />
-              <Tile label="Past 60 minutes" value={num(bat.lastHour)} note={`${lastMinute(bat.perMinute)} in the current minute`} high={highs.batHour} highWithTime />
-              <Tile label="Failed today" value={num(bat.failedToday)} note="errors and non-200" high={highs.batFailedDay} />
-              {latency && <Tile label="Typical answer" value={millis(latency.medianMs)} note="half were faster" />}
-              {latency && <Tile label="Slowest 5%" value={millis(latency.p95Ms)} note={`slowest ${millis(latency.maxMs)}`} />}
-              {latency && <Tile label="Over 5 seconds" value={num(latency.slow)} note={`of ${num(latency.count)} request${latency.count === 1 ? '' : 's'}`} />}
-            </div>
-            <div className="bms-tone-bat">
-              {bat.perHalfHour
-                ? <DayChartBySlot perHalfHour={bat.perHalfHour} total={bat.today} generatedAt={status.generatedAt} label="Requests to BAT" />
-                : <MinuteChart perMinute={bat.perMinute} generatedAt={status.generatedAt} noun="request" label="Requests to BAT" />}
-            </div>
+          <div className="bms-grid bms-row-tiles bms-cols-6">
+            <Tile label="Today" value={num(bat.today)} note="since midnight" high={highs.batDay} />
+            <Tile label="Past 60 minutes" value={num(bat.lastHour)} note={`${lastMinute(bat.perMinute)} in the current minute`} high={highs.batHour} highWithTime />
+            <Tile label="Failed today" value={num(bat.failedToday)} note="errors and non-200" high={highs.batFailedDay} />
+            {latency && <Tile label="Typical answer" value={millis(latency.medianMs)} note="half were faster" />}
+            {latency && <Tile label="Slowest 5%" value={millis(latency.p95Ms)} note={`slowest ${millis(latency.maxMs)}`} />}
+            {latency && <Tile label="Over 5 seconds" value={num(latency.slow)} note={`of ${num(latency.count)} request${latency.count === 1 ? '' : 's'}`} />}
           </div>
         </SystemRow>
 
@@ -1388,59 +1312,25 @@ export default function BmStats() {
           color={!bwf ? 'var(--muted)' : bwfFailing ? 'var(--red)' : 'var(--win-fg)'}
           help="Requests the headless browser makes to the BWF API. BWF has no outage tracking, so the status only says whether any request failed today. The browser's memory and CPU are not in the worker's."
         >
-          <div className="bms-row-split">
-            <div className="bms-grid bms-row-tiles bms-cols-3">
-              <Tile label="Today" value={bwf ? num(bwf.today) : '–'} note="since midnight" high={highs.bwfDay} />
-              <Tile label="Past 60 minutes" value={bwf ? num(bwf.lastHour) : '–'} note={bwf?.perMinute ? `${lastMinute(bwf.perMinute)} in the current minute` : undefined} high={highs.bwfHour} highWithTime />
-              <Tile label="Failed today" value={bwf ? num(bwf.failedToday) : '–'} note="error answers after retrying" high={highs.bwfFailedDay} />
-              {bwfLatency && <Tile label="Typical answer" value={millis(bwfLatency.medianMs)} note="half were faster" />}
-              {bwfLatency && <Tile label="Slowest 5%" value={millis(bwfLatency.p95Ms)} note={`slowest ${millis(bwfLatency.maxMs)}`} />}
-              {bwfLatency && <Tile label="Over 5 seconds" value={num(bwfLatency.slow)} note={`of ${num(bwfLatency.count)} request${bwfLatency.count === 1 ? '' : 's'}`} />}
-              {browser !== undefined && (
-                <>
-                  <Tile label="Browser memory" value={browserUp ? bytes(browser!.rssBytes) : '–'} note="added up over its processes" />
-                  <Tile label="Browser CPU" value={browserUp ? `${Math.round(browser!.cpuPercent)}%` : '–'} note="of one core, right now" />
-                  <Tile label="Processes" value={num(browser?.processes ?? 0)} note={browserUp ? 'running' : 'not running'} />
-                </>
-              )}
-            </div>
-            <div className="bms-tone-bwf">
-              {bwf?.perHalfHour
-                ? <DayChartBySlot perHalfHour={bwf.perHalfHour} total={bwf.today} generatedAt={status.generatedAt} label="Requests to BWF" />
-                : bwf?.perMinute
-                  ? <MinuteChart perMinute={bwf.perMinute} generatedAt={status.generatedAt} noun="request" label="Requests to BWF" />
-                  : null}
-            </div>
+          <div className="bms-grid bms-row-tiles bms-cols-6">
+            <Tile label="Today" value={bwf ? num(bwf.today) : '–'} note="since midnight" high={highs.bwfDay} />
+            <Tile label="Past 60 minutes" value={bwf ? num(bwf.lastHour) : '–'} note={bwf?.perMinute ? `${lastMinute(bwf.perMinute)} in the current minute` : undefined} high={highs.bwfHour} highWithTime />
+            <Tile label="Failed today" value={bwf ? num(bwf.failedToday) : '–'} note="error answers after retrying" high={highs.bwfFailedDay} />
+            {bwfLatency && <Tile label="Typical answer" value={millis(bwfLatency.medianMs)} note="half were faster" />}
+            {bwfLatency && <Tile label="Slowest 5%" value={millis(bwfLatency.p95Ms)} note={`slowest ${millis(bwfLatency.maxMs)}`} />}
+            {bwfLatency && <Tile label="Over 5 seconds" value={num(bwfLatency.slow)} note={`of ${num(bwfLatency.count)} request${bwfLatency.count === 1 ? '' : 's'}`} />}
+            {browser !== undefined && (
+              <>
+                <Tile label="Browser memory" value={browserUp ? bytes(browser!.rssBytes) : '–'} note="added up over its processes" />
+                <Tile label="Browser CPU" value={browserUp ? `${Math.round(browser!.cpuPercent)}%` : '–'} note="of one core, right now" />
+                <Tile label="Processes" value={num(browser?.processes ?? 0)} note={browserUp ? 'running' : 'not running'} />
+              </>
+            )}
           </div>
         </SystemRow>
       </section>
 
-      <div className="bms-trend">
-        {days.length > 0 && (
-          <section className="bms-card">
-            <div className="bms-card-head">
-              <h2 className="bms-card-title">BAT, past 30 days</h2>
-              <div className="pp-time-tabs" role="tablist" aria-label="Figure">
-                {(Object.keys(DAY_METRICS) as DayMetric[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="tab"
-                    aria-selected={dayMetric === m}
-                    className={`pp-time-tab${dayMetric === m ? ' active' : ''}`}
-                    onClick={() => setDayMetric(m)}
-                  >
-                    {DAY_METRICS[m].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <DayChart
-              rows={days.map((row) => ({ day: row.day, value: DAY_METRICS[dayMetric].value(row.day, row) }))}
-              label={`BAT ${DAY_METRICS[dayMetric].label.toLowerCase()} per day`}
-            />
-          </section>
-        )}
+      <div>
         {outages && (
           <section className="bms-card">
             <div className="bms-card-head">

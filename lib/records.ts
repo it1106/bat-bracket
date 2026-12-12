@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { getDailyHistory, type HistoryField, type HistoryRow } from './daily-history'
 
 // All-time highs for the figures on the /bmstats status page, each with the
 // moment it was reached. Server-only; saved to .cache/all-time-highs.json so a
@@ -14,6 +15,8 @@ export const RECORD_KEYS = [
   'bwfFailedDay',  // failed requests to BWF in one day
   'pagesDay',      // page loads in one day
   'pagesHour',     // page loads in any 60 minutes
+  'siteDay',       // data requests the site answered in one day
+  'siteHour',      // data requests the site answered in any 60 minutes
   'peakOnline',    // visitors online at the same moment
   'usersDay',      // unique users in one day
   'diskUsed',      // bytes used on the disk
@@ -25,6 +28,12 @@ export interface High {
   /** When the value was reached, ISO 8601. */
   at: string
 }
+
+/** Daily history fields whose best day is that figure's all-time high. */
+const HISTORY_HIGHS: Array<[HistoryField, RecordKey]> = [
+  ['users', 'usersDay'], ['peak', 'peakOnline'], ['pages', 'pagesDay'], ['site', 'siteDay'],
+  ['bat', 'batDay'], ['batFailed', 'batFailedDay'], ['bwf', 'bwfDay'],
+]
 
 export class Records {
   private highs = new Map<RecordKey, High>()
@@ -39,6 +48,18 @@ export class Records {
 
   all(): Partial<Record<RecordKey, High>> {
     return Object.fromEntries(this.highs)
+  }
+
+  /** Takes the best day of each daily figure in the saved history, so a
+   *  high added after the history began starts from the real best day.
+   *  Dated noon Bangkok of that day; a higher high already held stays. */
+  seedFromHistory(rows: HistoryRow[]): void {
+    for (const [field, key] of HISTORY_HIGHS) {
+      for (const row of rows) {
+        const value = row[field]
+        if (typeof value === 'number') this.observe(key, value, Date.parse(`${row.day}T12:00:00+07:00`))
+      }
+    }
   }
 
   /** Takes each saved high that beats what is held now. */
@@ -88,6 +109,7 @@ function ensureLoaded(): void {
   if (shared.loaded) return
   shared.loaded = true
   if (PERSIST) loadRecords(shared.records, recordsFile())
+  shared.records.seedFromHistory(getDailyHistory(Number.MAX_SAFE_INTEGER))
 }
 
 /** Offers a figure as a possible new all-time high. Cheap enough to call on
