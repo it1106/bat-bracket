@@ -4148,6 +4148,7 @@ html.dark .pp-ev-chip.pp-active { background: rgba(52,211,153,0.16);
 .bms-tone-bat .bms-bar { background: #2563eb; }
 html.dark .bms-tone-bat .bms-bar { background: #58a6ff; }
 .bms-tone-bwf .bms-bar { background: var(--red); }
+.bms-tone-fail .bms-bar { background: var(--track-fg); }
 .bms-chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
 .bms-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -4293,7 +4294,7 @@ circle.bms-c6 { stroke: var(--bms-c6); } circle.bms-c7 { stroke: var(--bms-c7); 
 .bms-tl-track { position: relative; min-width: 0; }
 .bms-tl-track .bms-chart { margin-top: 0; }
 /* In dark mode the brand colour is blue, like BAT's lane: keep the other lanes grey. */
-html.dark .bms-tl-track:not(.bms-tone-bat):not(.bms-tone-bwf) .bms-bar { background: #8b949e; }
+html.dark .bms-tl-track:not(.bms-tone-bat):not(.bms-tone-bwf):not(.bms-tone-fail) .bms-bar { background: #8b949e; }
 .bms-tl-spans { position: relative; }
 .bms-tl-span {
   position: absolute; height: 22px; border-radius: 4px;

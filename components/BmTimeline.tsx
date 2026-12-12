@@ -10,7 +10,10 @@ import { summarize } from '@/lib/bmstats-summary'
 export interface TimelineTournament { name: string; provider: string; start: string; end: string | null }
 export interface TimelineDeploy { at: string; commit: string; subject: string }
 export interface TimelineOutage { start: string; end: string | null; failed: number }
-export interface TimelineHistoryRow { day: string; users?: number; site?: number; bat?: number; batFailed?: number }
+export interface High { value: number; at: string }
+export interface TimelineHighs { usersDay?: High; siteDay?: High; batDay?: High; batFailedDay?: High; bwfDay?: High; pagesDay?: High }
+
+export interface TimelineHistoryRow { day: string; users?: number; site?: number; bat?: number; batFailed?: number; bwf?: number }
 
 const num = (n: number) => n.toLocaleString('en-US')
 const OFFSET_MS = 7 * 3_600_000
@@ -19,6 +22,8 @@ const bkkDay = (ms: number) => new Date(ms + OFFSET_MS).toISOString().slice(0, 1
 const bkkMinute = (ms: number) => Math.floor(((ms + OFFSET_MS) % DAY_MS) / 60_000)
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' })
 const shortDay = (day: string) => new Date(`${day}T12:00:00+07:00`).toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' })
+/** "all-time 821 · 20 Oct": a daily all-time high and the day it was set. */
+const allTime = (h: High | undefined) => (h ? [`all-time ${num(h.value)} · ${shortDay(bkkDay(Date.parse(h.at)))}`] : [])
 const pct = (f: number) => `${(f * 100).toFixed(3)}%`
 const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`
 const slotLabel = (slot: number) => `${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}`
@@ -44,7 +49,7 @@ export function BmSummary(props: Parameters<typeof summarize>[0]) {
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
 
-interface Lane { name: string; note: string; tone?: 'bat' | 'bwf'; values: number[]; height?: number }
+interface Lane { name: string; notes: string[]; tone?: 'bat' | 'bwf' | 'fail'; values: number[]; height?: number }
 interface Span { from: number; to: number; label: string; bwf: boolean }
 /** at/to are fractions of the track width. `line` draws it through the lanes. */
 interface Mark { at: number; to?: number; kind: 'deploy' | 'outage'; pin?: string; line?: boolean }
@@ -102,10 +107,9 @@ function Track({ lanes, spans, marks, columns, hovered, onHover, axis }: {
         const max = Math.max(1, ...lane.values)
         return (
           <div key={lane.name} className="bms-tl-lane">
-            <div className="bms-tl-name">{lane.name}<small>{lane.note}</small></div>
+            <div className="bms-tl-name">{lane.name}{lane.notes.map((n) => <small key={n}>{n}</small>)}</div>
             <div className={`bms-tl-track${lane.tone ? ` bms-tone-${lane.tone}` : ''}`}>
               <div className="bms-chart" style={{ height: lane.height ?? 58 }}>
-                <span className="bms-chart-max">{num(max)}</span>
                 {lane.values.map((n, i) => (
                   <div
                     key={i}
@@ -141,7 +145,7 @@ function Legend() {
 
 type Range = 'month' | 'today'
 
-export function BmTimeline({ generatedAt, today, history, downMinutes, outages, deploys, tournaments, slots, totals }: {
+export function BmTimeline({ generatedAt, today, history, downMinutes, outages, deploys, tournaments, slots, totals, highs }: {
   generatedAt: string
   /** Today in Bangkok, YYYY-MM-DD. */
   today: string
@@ -155,6 +159,8 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
   /** Today's totals, which may include requests from before the half hours
    *  were counted (a restart onto older code keeps the total, not the split). */
   totals: { pages?: number; site?: number; bat?: number; bwf?: number }
+  /** Daily all-time highs, shown under each lane's name. */
+  highs: TimelineHighs
 }) {
   const [range, setRange] = useState<Range>('month')
   const [hovered, setHovered] = useState<number | null>(null)
@@ -174,12 +180,22 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
     const byDay = new Map(history.map((r) => [r.day, r]))
     const col = (day: string) => days.indexOf(day)
     const field = (f: keyof Omit<TimelineHistoryRow, 'day'>) => days.map((d) => byDay.get(d)?.[f] ?? 0)
-    const users = field('users'), site = field('site'), bat = field('bat'), failed = field('batFailed')
+    const users = field('users'), site = field('site'), bat = field('bat'), failed = field('batFailed'), bwfDay = field('bwf')
+    // BWF was first counted per day on 12 Dec 2026; say so while that is inside the window.
+    const bwfSince = days.find((d) => byDay.get(d)?.bwf !== undefined)
     const lanes: Lane[] = [
-      { name: 'Users', note: `best ${num(Math.max(...users))}`, values: users },
-      { name: 'Site requests', note: `best ${num(Math.max(...site))}`, values: site },
-      { name: 'Requests to BAT', note: `best ${num(Math.max(...bat))}`, tone: 'bat', values: bat },
-      { name: 'BAT failed', note: `${num(failed.reduce((a, b) => a + b, 0))} in 30 days`, tone: 'bwf', values: failed, height: 40 },
+      { name: 'Users', notes: [`best in 30 days ${num(Math.max(...users))}`, ...allTime(highs.usersDay)], values: users },
+      { name: 'Site requests', notes: [`best in 30 days ${num(Math.max(...site))}`, ...allTime(highs.siteDay)], values: site },
+      { name: 'BAT upstream', notes: [`best in 30 days ${num(Math.max(...bat))}`, ...allTime(highs.batDay)], tone: 'bat', values: bat },
+      { name: 'BAT upstream failed', notes: [`most in 30 days ${num(Math.max(...failed))}`, ...allTime(highs.batFailedDay)], tone: 'fail', values: failed },
+      {
+        name: 'BWF upstream',
+        notes: [
+          bwfSince && bwfSince !== days[0] ? `counted since ${shortDay(bwfSince)}` : `best in 30 days ${num(Math.max(...bwfDay))}`,
+          ...allTime(highs.bwfDay),
+        ],
+        tone: 'bwf', values: bwfDay,
+      },
     ]
     const spans: Span[] = tournaments.map((t) => {
       const a = Math.max(0, col(t.start) < 0 ? 0 : col(t.start))
@@ -203,12 +219,13 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
     }
     if (hovered === null) {
       const peak = bat.indexOf(Math.max(...bat))
-      readout = `Past 30 days by day · busiest for BAT: ${num(bat[peak])} on ${shortDay(days[peak])}`
+      readout = `Past 30 days by day · busiest for BAT upstream: ${num(bat[peak])} on ${shortDay(days[peak])}`
     } else {
       const day = days[hovered]
       const bits = [
-        `${num(users[hovered])} users`, `${num(site[hovered])} site requests`,
-        `${num(bat[hovered])} to BAT`, `${num(failed[hovered])} failed`,
+        plural(users[hovered], 'user'), `${num(site[hovered])} site requests`,
+        `${num(bat[hovered])} BAT upstream`, `${num(failed[hovered])} failed`,
+        ...(byDay.get(day)?.bwf !== undefined ? [`${num(bwfDay[hovered])} BWF upstream`] : []),
       ]
       if (downMinutes[day]) bits.push(`BAT down ${num(downMinutes[day])} min`)
       const dep = deploysByDay.get(day)
@@ -222,10 +239,10 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
     const pages = slots.pages ?? blank, site = slots.site ?? blank, bat = slots.bat ?? blank, bwf = slots.bwf ?? blank
     const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
     const lanes: Lane[] = [
-      { name: 'Page loads', note: `${num(totals.pages ?? sum(pages))} today`, values: pages },
-      { name: 'Site requests', note: `${num(totals.site ?? sum(site))} today`, values: site },
-      { name: 'Requests to BAT', note: `${num(totals.bat ?? sum(bat))} today`, tone: 'bat', values: bat },
-      { name: 'Requests to BWF', note: `${num(totals.bwf ?? sum(bwf))} today`, tone: 'bwf', values: bwf },
+      { name: 'Page loads', notes: [`${num(totals.pages ?? sum(pages))} today`, ...allTime(highs.pagesDay)], values: pages },
+      { name: 'Site requests', notes: [`${num(totals.site ?? sum(site))} today`, ...allTime(highs.siteDay)], values: site },
+      { name: 'BAT upstream', notes: [`${num(totals.bat ?? sum(bat))} today`, ...allTime(highs.batDay)], tone: 'bat', values: bat },
+      { name: 'BWF upstream', notes: [`${num(totals.bwf ?? sum(bwf))} today`, ...allTime(highs.bwfDay)], tone: 'bwf', values: bwf },
     ]
     const dayN = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1
     const live = tournaments.filter((t) => t.start <= today && (t.end ?? t.start) >= today)
@@ -252,13 +269,13 @@ export function BmTimeline({ generatedAt, today, history, downMinutes, outages, 
     const nowSlot = Math.floor(bkkMinute(nowMs) / 30)
     if (hovered === null) {
       const peak = bat.indexOf(Math.max(...bat))
-      readout = `Today by half hour · busiest for BAT: ${slotSpan(peak)}, ${num(bat[peak])}`
+      readout = `Today by half hour · busiest for BAT upstream: ${slotSpan(peak)}, ${num(bat[peak])}`
     } else if (hovered > nowSlot) {
       readout = `${slotSpan(hovered)} — still to come`
     } else {
       const bits = [
         `${num(pages[hovered])} page loads`, `${num(site[hovered])} site requests`,
-        `${num(bat[hovered])} to BAT`, `${num(bwf[hovered])} to BWF`,
+        `${num(bat[hovered])} BAT upstream`, `${num(bwf[hovered])} BWF upstream`,
       ]
       const dep = todays.filter((t) => Math.floor(bkkMinute(t) / 30) === hovered)
       if (dep.length) bits.push(dep.map((t) => `deploy ${clock(t)}`).join(', '))

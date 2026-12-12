@@ -1259,6 +1259,7 @@ export default function BmStats() {
         tournaments={status.timeline?.tournaments ?? []}
         slots={{ pages: pages?.perHalfHour, site: site?.perHalfHour, bat: bat.perHalfHour, bwf: bwf?.perHalfHour }}
         totals={{ pages: pages?.today, site: site?.today, bat: bat.today, bwf: bwf?.today }}
+        highs={highs}
       />
 
       <section className="bms-card bms-systems" aria-label="Systems">
