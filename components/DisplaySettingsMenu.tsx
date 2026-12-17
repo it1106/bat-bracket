@@ -77,9 +77,11 @@ export default function DisplaySettingsMenu() {
         aria-label={t('displaySettings')}
         title={t('displaySettings')}
         className="inline-flex items-center gap-1.5 h-[28px] px-2 rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-xs font-semibold whitespace-nowrap transition-colors"
-        suppressHydrationWarning
       >
-        <span aria-hidden="true">{theme === 'dark' ? '🌙' : '☀'}</span>
+        {/* Both icons, picked by CSS: the server can't know the theme, so
+            choosing one here makes its HTML differ from a dark-mode browser's. */}
+        <span aria-hidden="true" className="dark:hidden">☀</span>
+        <span aria-hidden="true" className="hidden dark:inline">🌙</span>
         <span className="hidden sm:inline">{t('displaySettings')}</span>
         <span className="text-[10px] uppercase opacity-75">{lang}</span>
       </button>
