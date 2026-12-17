@@ -4678,6 +4678,10 @@ html.dark .follow-beta {
 
 /* ── Tournament schedule page (/schedule, .sch-*) ── */
 .lb-hdr .lb-sub a { color: var(--brand-fg); text-decoration: underline; }
+.sch-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+.sch-filters .lb-search { flex: 1 1 260px; margin-bottom: 0; }
+.sch-filters .lb-search-input::-webkit-search-cancel-button { display: none; }
+.sch-levels { display: flex; flex-wrap: wrap; gap: 6px; }
 .sch-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface);
   border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
   font-size: calc(14px * var(--text-scale)); line-height: 1.45; }
@@ -4702,6 +4706,11 @@ html.dark .follow-beta {
 /* Phones: each row is a card. Name and level on top, then date, venue and
    the labelled deadline, so nothing scrolls sideways. */
 @media (max-width: 640px) {
+  .sch-filters .lb-search { flex-basis: 100%; max-width: none; }
+  /* 16px or more, or iOS zooms the page when the field is tapped. */
+  .sch-filters .lb-search-input { padding-top: 10px; padding-bottom: 10px; font-size: calc(16px * var(--text-scale)); }
+  .sch-filters .lb-search-clear { right: 2px; width: 40px; height: 40px; }
+  .sch-levels .lb-tab { min-height: 38px; }
   .sch-table, .sch-table tbody { display: block; }
   .sch-table { background: none; border: none; border-radius: 0; overflow: visible; }
   .sch-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

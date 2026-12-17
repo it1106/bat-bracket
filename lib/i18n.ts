@@ -467,6 +467,7 @@ export type TKey =
   | 'filterByClub' | 'filtersLabel'
   | 'schTitle' | 'schSource' | 'schEmpty' | 'schEvent' | 'schDate' | 'schLocation' | 'schLevel' | 'schDeadline'
   | 'schNoDeadline' | 'schClosed' | 'schLastDay' | 'schDaysLeft'
+  | 'schSearch' | 'schClear' | 'schAllLevels' | 'schNoLevel' | 'schNoMatch'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
   | 'lbThreeSetterWinsHelp' | 'lbComebackWinsHelp' | 'lbDeciderRecordHelp' | 'lb3GamersHelp'
@@ -928,6 +929,11 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schClosed: 'Closed',
     schLastDay: 'Last day',
     schDaysLeft: '{n} days left',
+    schSearch: 'Search events by name',
+    schClear: 'Clear search',
+    schAllLevels: 'All levels',
+    schNoLevel: 'No level yet',
+    schNoMatch: 'No events match your search.',
   },
   th: {
     appSubtitle: 'กรุณาตรวจสอบความถูกต้องจากเว็บไซต์ BAT/BWF อีกครั้ง',
@@ -1384,6 +1390,11 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schClosed: 'ปิดรับสมัครแล้ว',
     schLastDay: 'วันสุดท้าย',
     schDaysLeft: 'เหลือ {n} วัน',
+    schSearch: 'ค้นหาชื่อรายการ',
+    schClear: 'ล้างคำค้นหา',
+    schAllLevels: 'ทุกระดับ',
+    schNoLevel: 'ยังไม่ระบุระดับ',
+    schNoMatch: 'ไม่พบรายการที่ตรงกับการค้นหา',
   },
 }
 

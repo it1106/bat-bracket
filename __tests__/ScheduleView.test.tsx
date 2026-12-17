@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import ScheduleView, { dateRange, type ScheduleEvent } from '@/components/ScheduleView'
 import { LanguageProvider } from '@/lib/LanguageContext'
 
@@ -59,4 +59,39 @@ test('no events shows a message instead of an empty table', () => {
 test('date ranges', () => {
   expect(dateRange('2026-12-29', '2027-01-02', 'en')).toBe('29 Dec – 2 Jan')
   expect(dateRange('2027-01-05', '2027-01-05', 'en')).toBe('5 Jan')
+})
+
+describe('search and level filter', () => {
+  const list = [
+    event({ name: 'YOUNG – PHRAE MASTER 2026', level: 4 }),
+    event({ name: 'Starlight Thailand 2027', level: 6 }),
+    event({ name: 'คัดภาค 3 กีฬาเยาวชนแห่งชาติ', level: null }),
+  ]
+  const names = () => screen.queryAllByRole('link').map(a => a.textContent).filter(n => n !== 'badmintonthai.or.th')
+
+  test('search matches every word in any order, ignoring case, and clears', () => {
+    show(list)
+    const box = screen.getByRole('searchbox', { name: 'Search events by name' })
+    fireEvent.change(box, { target: { value: ' master  young' } })
+    expect(names()).toEqual(['YOUNG – PHRAE MASTER 2026'])
+    fireEvent.change(box, { target: { value: 'เยาวชน' } })
+    expect(names()).toEqual(['คัดภาค 3 กีฬาเยาวชนแห่งชาติ'])
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(names()).toHaveLength(3)
+  })
+
+  test('only levels in the list are offered, and they combine with search', () => {
+    show(list)
+    const group = within(screen.getByRole('group', { name: 'Level' }))
+    expect(group.getAllByRole('button').map(b => b.textContent)).toEqual(['All levels', 'L4', 'L6', 'No level yet'])
+    fireEvent.click(group.getByText('L6'))
+    expect(group.getByText('L6').getAttribute('aria-pressed')).toBe('true')
+    expect(names()).toEqual(['Starlight Thailand 2027'])
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'young' } })
+    expect(names()).toEqual([])
+    expect(screen.getByRole('status').textContent).toBe('No events match your search.')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    fireEvent.click(group.getByText('No level yet'))
+    expect(names()).toEqual(['คัดภาค 3 กีฬาเยาวชนแห่งชาติ'])
+  })
 })

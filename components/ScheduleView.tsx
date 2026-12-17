@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import SubpageHeader from '@/components/SubpageHeader'
 import { useLanguage } from '@/lib/LanguageContext'
 import type { Lang } from '@/lib/i18n'
@@ -30,6 +30,19 @@ export function dateRange(start: string, end: string, lang: Lang): string {
   return `${from} – ${dayMonth(end, lang)}`
 }
 
+/** Level filter: a level, or 'none' for events without one yet. */
+type LevelFilter = number | 'none' | null
+
+/** Events whose name holds every word typed, in any order, at the chosen level. */
+export function filterEvents(events: ScheduleEvent[], query: string, level: LevelFilter): ScheduleEvent[] {
+  const words = query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
+  return events.filter(e => {
+    if (level !== null && (level === 'none' ? e.level !== null : e.level !== level)) return false
+    const name = e.name.normalize('NFC').toLowerCase()
+    return words.every(w => name.includes(w))
+  })
+}
+
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
 
 function Deadline({ deadline, today }: { deadline: string | null; today: string }) {
@@ -53,8 +66,16 @@ function Deadline({ deadline, today }: { deadline: string | null; today: string 
  *  CSS has changed its display. */
 export default function ScheduleView({ events, today }: { events: ScheduleEvent[]; today: string }) {
   const { lang, t } = useLanguage()
+  const [query, setQuery] = useState('')
+  const [level, setLevel] = useState<LevelFilter>(null)
+  const shown = filterEvents(events, query, level)
+  const levels: LevelFilter[] = [
+    null,
+    ...Array.from(new Set(events.map(e => e.level).filter((l): l is number => l !== null))).sort((a, b) => a - b),
+    ...(events.some(e => e.level === null) ? ['none' as const] : []),
+  ]
   const months: Array<{ key: string; events: ScheduleEvent[] }> = []
-  for (const e of events) {
+  for (const e of shown) {
     const key = e.startDate.slice(0, 7)
     const last = months[months.length - 1]
     if (last?.key === key) last.events.push(e)
@@ -70,7 +91,27 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
           <a href="https://badmintonthai.or.th/events/" target="_blank" rel="noopener noreferrer">badmintonthai.or.th</a>
         </div>
       </div>
-      {events.length === 0 ? <div className="lb-empty">{t('schEmpty')}</div> : (
+      {events.length > 0 && (
+        <div className="sch-filters">
+          <div className="lb-search">
+            <input type="search" className="lb-search-input" value={query} onChange={e => setQuery(e.target.value)}
+              placeholder={t('schSearch')} aria-label={t('schSearch')} autoComplete="off" />
+            {query && <button type="button" className="lb-search-clear" onClick={() => setQuery('')} aria-label={t('schClear')}>✕</button>}
+          </div>
+          <div className="sch-levels" role="group" aria-label={t('schLevel')}>
+            {levels.map(l => (
+              <button key={l ?? 'all'} type="button" aria-pressed={level === l}
+                className={`lb-tab${level === l ? ' lb-active' : ''}`} onClick={() => setLevel(l)}>
+                {l === null ? t('schAllLevels') : l === 'none' ? t('schNoLevel') : `L${l}`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div role="status" className={events.length > 0 && shown.length === 0 ? 'lb-empty' : undefined}>
+        {events.length > 0 && shown.length === 0 && t('schNoMatch')}
+      </div>
+      {events.length === 0 ? <div className="lb-empty">{t('schEmpty')}</div> : shown.length > 0 && (
         <table className="sch-table" role="table">
           <thead role="rowgroup">
             <tr role="row">
