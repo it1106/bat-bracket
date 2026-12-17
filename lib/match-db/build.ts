@@ -7,6 +7,7 @@ import type { ClubEntry } from '../current-club/cache'
 import type { ClubChange } from '../current-club/changes'
 import { AGE_GROUPS, POINTS_ROUNDS, pointsFor } from '../points/bat-points'
 import type { BatEvent } from '../upcoming/bat-events'
+import type { EventCategory } from '../upcoming/list'
 
 export type MatchDbProvider = 'bat' | 'bwf'
 
@@ -20,8 +21,8 @@ export interface MatchDbInputs {
   batBirthYears?: Record<string, Record<string, string>>
   /** BWF player id -> date of birth (YYYY-MM-DD) */
   bwfDobs?: Record<string, string>
-  /** Upcoming BAT events with their level (null when unknown). */
-  upcoming?: Array<BatEvent & { level: number | null }>
+  /** Upcoming events with their level (null when unknown) or the category shown in its place. */
+  upcoming?: Array<BatEvent & { level: number | null; category?: EventCategory | null }>
   /** match-DB player key -> the club on their BAT profile (lib/current-club). */
   profileClubs?: Record<string, ClubEntry>
   clubChanges?: ClubChange[]
@@ -195,12 +196,12 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
       insertEntryClubSwitches(db)
       const insChange = db.prepare('INSERT INTO club_changes (player_key, from_club, to_club, noticed_at, previous_check_at) VALUES (?, ?, ?, ?, ?)')
       for (const c of inputs.clubChanges ?? []) insChange.run(c.playerKey, c.fromClub, c.toClub, c.noticedAt, c.previousCheckAt)
-      const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url, entry_deadline)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url, entry_deadline, category)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       const today = inputs.today ?? bangkokToday()
       for (const e of inputs.upcoming ?? []) {
         if (e.endDate < today) continue
-        insUpcoming.run(e.name, e.startDate, e.endDate, e.venue || null, e.level, e.tournamentId, e.url, e.deadline ?? null)
+        insUpcoming.run(e.name, e.startDate, e.endDate, e.venue || null, e.level, e.tournamentId, e.url, e.deadline ?? null, e.category ?? null)
       }
       const insPoints = db.prepare('INSERT INTO bat_points (level, age_group, round, points) VALUES (?, ?, ?, ?)')
       for (let level = 1; level <= 6; level++) {

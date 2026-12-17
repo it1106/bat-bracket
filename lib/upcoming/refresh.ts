@@ -138,7 +138,7 @@ export async function refreshUpcomingBatEvents(deps: {
   const levels: Record<string, number | null> = {}
   for (const id of ids) levels[id] = await read(id).catch(() => null)
   const pageLevels = await refreshEventPages(events, previous?.pageLevels ?? {}, now, deps)
-  const levelsOf = (p: Record<string, { level: number | null }>) => JSON.stringify(Object.entries(p).map(([u, v]) => [u, v.level]).sort())
+  const levelsOf = (p: EventPages) => JSON.stringify(Object.entries(p).map(([u, v]) => [u, v.level, v.category ?? null]).sort())
   const changed = JSON.stringify(events) !== JSON.stringify(previous?.events ?? null) ||
     JSON.stringify(levels) !== JSON.stringify(previous?.levels ?? {}) ||
     levelsOf(pageLevels) !== levelsOf(previous?.pageLevels ?? {})

@@ -115,8 +115,9 @@ test('a page with no level, cached before categories were collected, is read aga
   cache.pageLevels[other].level = 3
   fs.writeFileSync(file, JSON.stringify(cache))
   const fetchEventPage = jest.fn(async (_u: string) => pstm)
-  await refreshUpcomingBatEvents({ ...base, file, now: later(181 * 5), fetchEventPage })
+  const r = await refreshUpcomingBatEvents({ ...base, file, now: later(181 * 5), fetchEventPage })
   expect(fetchEventPage.mock.calls.map(c => c[0])).toEqual([url])
+  expect(r).toEqual({ changed: true }) // so the match DB is rebuilt with it
   expect(readUpcomingEvents(file).find(e => e.url === url)?.category).toBe('Super 300')
 })
 
