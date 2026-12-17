@@ -4708,10 +4708,13 @@ html.dark .follow-beta {
 html.dark .sch-pill--open { background: rgba(46, 160, 67, 0.2); color: #7ee787; }
 html.dark .sch-pill--soon { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
 html.dark .sch-pill--passed { background: rgba(248, 81, 73, 0.2); color: #ffa198; }
+.sch-prospectus a { color: var(--brand-fg); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.sch-prospectus a:hover { text-decoration: underline; }
+.sch-prospectus a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .sch-label { display: none; }
 
 /* Phones: each row is a card. Name and level on top, then date, venue and
-   the labelled deadline, so nothing scrolls sideways. */
+   the labelled deadline and prospectus, so nothing scrolls sideways. */
 @media (max-width: 640px) {
   .sch-filters .lb-search { flex-basis: 100%; max-width: none; }
   /* 16px or more, or iOS zooms the page when the field is tapped. */
@@ -4732,6 +4735,10 @@ html.dark .sch-pill--passed { background: rgba(248, 81, 73, 0.2); color: #ffa198
   .sch-date { grid-area: 2 / 1 / 3 / 3; }
   .sch-venue { grid-area: 3 / 1 / 4 / 3; }
   .sch-deadline { grid-area: 4 / 1 / 5 / 3; margin-top: 4px; }
+  .sch-row .sch-prospectus { grid-area: 5 / 1 / 6 / 3; }
+  .sch-row .sch-prospectus--none { display: none; }
+  .sch-prospectus a { display: inline-block; padding: 6px 0; }
+  .sch-prospectus .sch-label { color: inherit; }
   .sch-label { display: inline; color: var(--muted); margin-right: 6px; }
   .sch-due { flex-direction: row; align-items: center; gap: 8px; }
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseBatEvents } from '@/lib/upcoming/bat-events'
-import { readUpcomingEvents, refreshUpcomingBatEvents, parseEventPageLevel, MAX_EVENT_PAGES_PER_REFRESH } from '@/lib/upcoming/refresh'
+import { readUpcomingEvents, refreshUpcomingBatEvents, parseEventPageLevel, parseEventPageProspectus, MAX_EVENT_PAGES_PER_REFRESH } from '@/lib/upcoming/refresh'
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'badmintonthai-events.html'), 'utf8')
 const ids = new Set(parseBatEvents(html).map(e => e.tournamentId).filter(Boolean))
@@ -83,6 +83,7 @@ test('a newly found level reports a change even when the list is the same', asyn
 })
 
 const sprc = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'badmintonthai-event-sprc-2027.html'), 'utf8')
+const phrae = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'badmintonthai-event-phrae-2026.html'), 'utf8')
 const unlinked = parseBatEvents(html).filter(e => !e.tournamentId && e.endDate >= '2026-12-11')
 const noLevelPage = sprc.replace(/ระดับการแข่งขัน/g, 'x').replace(/Level 2/g, '')
 const base = { fetchHtml: async () => html, resolveLevel: async () => {}, readLevel: async () => null, pageGapMs: 0 }
@@ -102,11 +103,30 @@ test('an event with no BAT level takes the level from its own page', async () =>
   expect(fetchEventPage.mock.calls.map(c => c[0])).toContain(target.url)
 })
 
-test('events with a BAT level never fetch their page', async () => {
-  const fetchEventPage = jest.fn(async (_u: string) => sprc)
+test('the prospectus link is the ระเบียบการแข่งขัน button', () => {
+  expect(parseEventPageProspectus(phrae)).toBe('https://badmintonthai.or.th/events/rules/fd5896d5-0780-4e02-b189-a771caf7626d')
+  expect(parseEventPageProspectus(sprc)).toBeNull()
+  const button = (href: string) => `<a class="event-view__btn" href="${href}"><i></i> ระเบียบการแข่งขัน</a>`
+  expect(parseEventPageProspectus(button('/upload/a.pdf?x=1&amp;y=2'))).toBe('https://badmintonthai.or.th/upload/a.pdf?x=1&y=2')
+  expect(parseEventPageProspectus(button('javascript:alert(1)'))).toBeNull()
+})
+
+test('events with a BAT level still get their prospectus', async () => {
+  const fetchEventPage = jest.fn(async (_u: string) => phrae)
   await refreshUpcomingBatEvents({ ...base, file, now: t0, readLevel: async () => 4, fetchEventPage })
-  const linked = new Set(parseBatEvents(html).filter(e => e.tournamentId).map(e => e.url))
-  expect(fetchEventPage.mock.calls.some(c => linked.has(c[0]))).toBe(false)
+  const linked = readUpcomingEvents(file).find(e => e.tournamentId && e.endDate >= '2026-12-11')!
+  expect(linked.prospectus).toMatch(/\/events\/rules\//)
+})
+
+test('a page cached before prospectuses were collected is read again', async () => {
+  await refreshUpcomingBatEvents({ ...base, file, now: t0, fetchEventPage: async () => noLevelPage })
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const url = Object.keys(cache.pageLevels)[0]
+  for (const p of Object.values<{ prospectus?: string | null }>(cache.pageLevels)) delete p.prospectus
+  fs.writeFileSync(file, JSON.stringify(cache))
+  const fetchEventPage = jest.fn(async (_u: string) => phrae)
+  for (let i = 1; i < 5; i++) await refreshUpcomingBatEvents({ ...base, file, now: later(181 * i), fetchEventPage })
+  expect(fetchEventPage.mock.calls.map(c => c[0])).toContain(url)
 })
 
 test('at most MAX_EVENT_PAGES_PER_REFRESH pages a refresh; the next refresh continues', async () => {
@@ -119,13 +139,19 @@ test('at most MAX_EVENT_PAGES_PER_REFRESH pages a refresh; the next refresh cont
   expect(fetchEventPage.mock.calls.every(c => !first.has(c[0]))).toBe(true)
 })
 
-test('a page checked within 7 days is not fetched again', async () => {
-  const fetchEventPage = jest.fn(async (_u: string) => noLevelPage)
-  for (let i = 0; i < 10; i++) await refreshUpcomingBatEvents({ ...base, file, now: later(181 * i), fetchEventPage })
-  const counts = new Map<string, number>()
-  for (const [u] of fetchEventPage.mock.calls) counts.set(u, (counts.get(u) ?? 0) + 1)
-  expect(Math.max(...Array.from(counts.values()))).toBe(1)
-})
+test.each([['without a prospectus', 'a day', 1], ['with one', '7 days', 7]])(
+  'a page %s is read again after %s', async (kind, _wait, days) => {
+    const page = kind === 'with one' ? phrae : noLevelPage
+    const fetchEventPage = jest.fn(async (_u: string) => page)
+    for (let i = 0; i < 5; i++) await refreshUpcomingBatEvents({ ...base, file, now: later(181 * i), fetchEventPage })
+    const calls = fetchEventPage.mock.calls.map(c => c[0])
+    expect(new Set(calls).size).toBe(calls.length)
+    fetchEventPage.mockClear()
+    await refreshUpcomingBatEvents({ ...base, file, now: later(days * 1440 - 1), fetchEventPage })
+    expect(fetchEventPage).not.toHaveBeenCalled()
+    await refreshUpcomingBatEvents({ ...base, file, now: later(days * 1440 + 181), fetchEventPage })
+    expect(fetchEventPage.mock.calls.some(c => calls.includes(c[0]))).toBe(true)
+  })
 
 test('a failed page fetch stops page lookups for that refresh and records nothing', async () => {
   const fetchEventPage = jest.fn(async (_u: string): Promise<string> => { throw new Error('down') })

@@ -4,7 +4,11 @@ import { getLevelOverrides } from '@/lib/tournament-level-overrides'
 import type { BatEvent } from './bat-events'
 import { eventLevel, readUpcomingEvents } from './refresh'
 
-export type UpcomingEvent = BatEvent & { level: number | null }
+export type UpcomingEvent = BatEvent & {
+  level: number | null
+  /** Link to the prospectus PDF (ระเบียบการแข่งขัน), once published. */
+  prospectus?: string | null
+}
 
 /** The cached calendar with each event's level, without the tournaments the
  *  site hides. Finished events are still in it. */

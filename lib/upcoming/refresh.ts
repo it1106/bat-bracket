@@ -25,22 +25,38 @@ const cacheSchema = z.object({
   })),
   /** Tournament ID -> level found so far, so a newly resolved level counts as a change. */
   levels: z.record(z.string(), z.number().nullable()).optional(),
-  /** Event page URL -> the level its badmintonthai.or.th page states, for events BAT gives none. */
-  pageLevels: z.record(z.string(), z.object({ level: z.number().nullable(), checkedAt: z.string() })).optional(),
+  /** Event page URL -> what its badmintonthai.or.th page states: the level and
+   *  the prospectus link (undefined = read before prospectuses were collected). */
+  pageLevels: z.record(z.string(), z.object({
+    level: z.number().nullable(), prospectus: z.string().nullable().optional(), checkedAt: z.string(),
+  })).optional(),
 })
 
 /** Event pages read per refresh, one at a time, PAGE_GAP_MS apart. */
 export const MAX_EVENT_PAGES_PER_REFRESH = 20
 const PAGE_GAP_MS = 1000
-/** A page without a level is read again after a week; one with a level after a month. */
-const RECHECK_NO_LEVEL_MS = 7 * 86_400_000
-const RECHECK_LEVEL_MS = 30 * 86_400_000
+/** A page without a prospectus is read again after a day; one with it after a week. */
+const RECHECK_NO_PROSPECTUS_MS = 86_400_000
+const RECHECK_MS = 7 * 86_400_000
 
 /** "ระดับการแข่งขัน … Level 2" on an event's own page; null when it states none. */
 export function parseEventPageLevel(html: string): number | null {
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   const m = /ระดับการแข่งขัน\s*:?\s*Level\s*(\d)/i.exec(text)
   return m ? Number(m[1]) : null
+}
+
+/** The page's "ระเบียบการแข่งขัน" button, which opens the prospectus PDF; null when it has none. */
+export function parseEventPageProspectus(html: string): string | null {
+  for (const [, attrs, label] of Array.from(html.matchAll(/<a\b([^>]*\bevent-view__btn\b[^>]*)>([\s\S]*?)<\/a>/g))) {
+    if (!label.includes('ระเบียบการแข่งขัน')) continue
+    const href = /\bhref="([^"]+)"/.exec(attrs)?.[1].replace(/&amp;/g, '&')
+    try {
+      const url = new URL(href ?? '', UPCOMING_URL)
+      if (href && /^https?:$/.test(url.protocol)) return url.href
+    } catch { /* not a usable link */ }
+  }
+  return null
 }
 
 export function upcomingCacheFile(): string {
@@ -51,10 +67,12 @@ function readCache(file: string): z.infer<typeof cacheSchema> | null {
   try { return cacheSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8'))) } catch { return null }
 }
 
-/** The cached events, each with the level its own page states (null if none or not read yet). */
-export function readUpcomingEvents(file = upcomingCacheFile()): Array<BatEvent & { pageLevel: number | null }> {
+/** The cached events, each with the level and prospectus its own page states (null if none or not read yet). */
+export function readUpcomingEvents(file = upcomingCacheFile()): Array<BatEvent & { pageLevel: number | null; prospectus: string | null }> {
   const c = readCache(file)
-  return (c?.events ?? []).map(e => ({ ...e, pageLevel: c?.pageLevels?.[e.url]?.level ?? null }))
+  return (c?.events ?? []).map(e => ({
+    ...e, pageLevel: c?.pageLevels?.[e.url]?.level ?? null, prospectus: c?.pageLevels?.[e.url]?.prospectus ?? null,
+  }))
 }
 
 async function fetchEventPageHtml(url: string): Promise<string> {
@@ -108,7 +126,7 @@ export async function refreshUpcomingBatEvents(deps: {
   const read = deps.readLevel ?? (async (id: string) => (await readMeta(id).catch(() => null))?.level ?? null)
   const levels: Record<string, number | null> = {}
   for (const id of ids) levels[id] = await read(id).catch(() => null)
-  const pageLevels = await refreshPageLevels(events, levels, previous?.pageLevels ?? {}, now, deps)
+  const pageLevels = await refreshEventPages(events, previous?.pageLevels ?? {}, now, deps)
   const levelsOf = (p: Record<string, { level: number | null }>) => JSON.stringify(Object.entries(p).map(([u, v]) => [u, v.level]).sort())
   const changed = JSON.stringify(events) !== JSON.stringify(previous?.events ?? null) ||
     JSON.stringify(levels) !== JSON.stringify(previous?.levels ?? {}) ||
@@ -144,26 +162,25 @@ export function eventLevel(batLevel: number | null, pageLevel: number | null): n
   return batLevel ?? pageLevel
 }
 
-type PageLevels = Record<string, { level: number | null; checkedAt: string }>
+type EventPages = Record<string, { level: number | null; prospectus?: string | null; checkedAt: string }>
 
-/** Reads the level from the badmintonthai.or.th page of events that have not
- *  finished and get no level from BAT: never-read pages first, then the
- *  oldest due, at most MAX_EVENT_PAGES_PER_REFRESH, one at a time. The first
+/** Reads the level and prospectus link from the badmintonthai.or.th page of
+ *  events that have not finished: never-read pages first, then the oldest due, at most MAX_EVENT_PAGES_PER_REFRESH, one at a time. The first
  *  failed fetch ends the round (the site is struggling); nothing is recorded
  *  for it. */
-async function refreshPageLevels(events: BatEvent[], batLevels: Record<string, number | null>, previous: PageLevels,
-  now: Date, deps: { fetchEventPage?: (url: string) => Promise<string>; pageGapMs?: number }): Promise<PageLevels> {
+async function refreshEventPages(events: BatEvent[], previous: EventPages,
+  now: Date, deps: { fetchEventPage?: (url: string) => Promise<string>; pageGapMs?: number }): Promise<EventPages> {
   const today = now.toISOString().slice(0, 10)
   const urls = new Set(events.map(e => e.url))
-  const out: PageLevels = Object.fromEntries(Object.entries(previous).filter(([u]) => urls.has(u)))
+  const out: EventPages = Object.fromEntries(Object.entries(previous).filter(([u]) => urls.has(u)))
   const due = (u: string) => {
     const p = out[u]
-    if (!p) return true
-    return now.getTime() - Date.parse(p.checkedAt) >= (p.level === null ? RECHECK_NO_LEVEL_MS : RECHECK_LEVEL_MS)
+    if (!p || p.prospectus === undefined) return true
+    return now.getTime() - Date.parse(p.checkedAt) >= (p.prospectus === null ? RECHECK_NO_PROSPECTUS_MS : RECHECK_MS)
   }
   const when = (u: string) => (out[u] ? Date.parse(out[u].checkedAt) : -Infinity)
   const todo = Array.from(new Set(events
-    .filter(e => e.endDate >= today && (!e.tournamentId || batLevels[e.tournamentId] == null) && due(e.url))
+    .filter(e => e.endDate >= today && due(e.url))
     .map(e => e.url))).sort((a, b) => when(a) - when(b)).slice(0, MAX_EVENT_PAGES_PER_REFRESH)
   const fetchPage = deps.fetchEventPage ?? fetchEventPageHtml
   const gap = deps.pageGapMs ?? PAGE_GAP_MS
@@ -174,7 +191,7 @@ async function refreshPageLevels(events: BatEvent[], batLevels: Record<string, n
       console.warn('[upcoming] event page fetch failed', err instanceof Error ? err.message : err)
       break
     }
-    out[todo[i]] = { level: parseEventPageLevel(html), checkedAt: now.toISOString() }
+    out[todo[i]] = { level: parseEventPageLevel(html), prospectus: parseEventPageProspectus(html), checkedAt: now.toISOString() }
   }
   return out
 }

@@ -16,6 +16,8 @@ export interface ScheduleEvent {
   deadline: string | null
   /** Entries are known to have closed, even with no deadline to show. */
   closed: boolean
+  /** Link to the prospectus PDF, or null when none is published. */
+  prospectus: string | null
 }
 
 /** Deadlines this close (in days) get the orange pill. */
@@ -125,13 +127,14 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
               <th role="columnheader" scope="col">{t('schLocation')}</th>
               <th role="columnheader" scope="col">{t('schLevel')}</th>
               <th role="columnheader" scope="col">{t('schDeadline')}</th>
+              <th role="columnheader" scope="col">{t('schProspectus')}</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
             {months.map(m => (
               <Fragment key={m.key}>
                 <tr role="row" className="sch-month">
-                  <th role="rowheader" scope="rowgroup" colSpan={5}>{format(`${m.key}-01`, lang, { month: 'long', year: 'numeric' })}</th>
+                  <th role="rowheader" scope="rowgroup" colSpan={6}>{format(`${m.key}-01`, lang, { month: 'long', year: 'numeric' })}</th>
                 </tr>
                 {m.events.map(e => (
                   <tr role="row" key={`${e.url}|${e.startDate}`} className="sch-row">
@@ -148,6 +151,13 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
                     <td role="cell" className="sch-deadline">
                       <span className="sch-label" aria-hidden="true">{t('schDeadline')}</span>
                       <Deadline event={e} today={today} />
+                    </td>
+                    <td role="cell" className={`sch-prospectus${e.prospectus ? '' : ' sch-prospectus--none'}`}>
+                      {e.prospectus ? (
+                        <a href={e.prospectus} target="_blank" rel="noopener noreferrer" aria-label={`${t('schProspectus')} PDF: ${e.name}`}>
+                          <span aria-hidden="true">📄 </span><span className="sch-label">{t('schProspectus')}</span>PDF
+                        </a>
+                      ) : <span className="sch-none" title={t('schNoProspectus')} aria-label={t('schNoProspectus')}>—</span>}
                     </td>
                   </tr>
                 ))}

@@ -9,7 +9,7 @@ jest.mock('../components/SubpageHeader', () => ({ __esModule: true, default: () 
 
 const event = (over: Partial<ScheduleEvent>): ScheduleEvent => ({
   name: 'Open 2027', startDate: '2027-01-05', endDate: '2027-01-11', venue: 'Hall A',
-  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, closed: false, ...over,
+  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, closed: false, prospectus: null, ...over,
 })
 function show(events: ScheduleEvent[], lang: 'en' | 'th' = 'en') {
   localStorage.setItem('batbracket.lang', lang)
@@ -23,6 +23,13 @@ test('a row shows name, date, location, level and deadline, the name linking to 
   const row = within(rowOf('Open 2027'))
   expect(row.getByRole('link', { name: 'Open 2027' }).getAttribute('href')).toBe('https://badmintonthai.or.th/e/1')
   for (const text of ['5 – 11 Jan', 'Hall A', 'L4', '2 Jan']) expect(row.getByText(text)).toBeTruthy()
+})
+
+test('the prospectus column links to the PDF, or says there is none yet', () => {
+  show([event({ name: 'With', prospectus: 'https://badmintonthai.or.th/events/rules/1' }), event({ name: 'Without' })])
+  expect(screen.getByRole('columnheader', { name: 'Prospectus' })).toBeTruthy()
+  expect(within(rowOf('With')).getByRole('link', { name: 'Prospectus PDF: With' }).getAttribute('href')).toBe('https://badmintonthai.or.th/events/rules/1')
+  expect(within(rowOf('Without')).getByLabelText('No prospectus yet')).toBeTruthy()
 })
 
 test.each([
