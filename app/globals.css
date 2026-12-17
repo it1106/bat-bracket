@@ -4724,18 +4724,29 @@ html.dark .sch-pill--passed { background: rgba(248, 81, 73, 0.2); color: #ffa198
 .sch-cal-nav .lb-tab { min-height: 38px; }
 .sch-cal-nav .sch-cal-arrow { min-width: 38px; font-size: calc(22px * var(--text-scale)); line-height: 1; }
 .sch-cal-nav button:disabled { opacity: .45; cursor: default; }
-.sch-cal-grid { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.sch-cal-grid {
+  --sch-weekend-bg: #fff0d6;
+  --sch-weekend-header-bg: #f7e3bc;
+  --sch-weekend-header-fg: #694617;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden;
+}
+html.dark .sch-cal-grid {
+  --sch-weekend-bg: #30271b;
+  --sch-weekend-header-bg: #3e301e;
+  --sch-weekend-header-fg: #f1cc8c;
+}
 .sch-cal-weekdays, .sch-cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .sch-cal-weekdays { background: var(--surface-2); color: var(--muted); text-align: center;
   font-size: calc(12px * var(--text-scale)); font-weight: 600; }
 .sch-cal-weekdays span { padding: 9px 2px; overflow-wrap: anywhere; }
+.sch-cal-weekdays span:nth-child(n + 6) { background: var(--sch-weekend-header-bg); color: var(--sch-weekend-header-fg); }
 .sch-cal-week { --sch-cal-date-row: max(36px, calc(1.25rem * var(--text-scale) + 10px));
   border-top: 1px solid var(--border); min-height: 76px; }
 .sch-cal-day { grid-row: 1 / -1; min-width: 0; padding: 5px;
   color: var(--fg); font-size: calc(13px * var(--text-scale)); font-variant-numeric: tabular-nums; }
 .sch-cal-day + .sch-cal-day { border-inline-start: 1px solid var(--row-sep); }
-.sch-cal-day[data-weekend="true"] { background: var(--surface-2); }
 .sch-cal-day[data-outside="true"] { background: var(--bg); color: var(--muted); }
+.sch-cal-day[data-weekend="true"] { background: var(--sch-weekend-bg); }
 .sch-cal-day time { display: inline-grid; place-items: center; min-width: 26px; min-height: 26px; }
 .sch-cal-day time[aria-current="date"] { background: var(--brand); color: #fff; border-radius: 999px; font-weight: 700; }
 .sch-cal-event { z-index: 1; min-width: 0; margin: 0 4px 4px; padding: 0 6px; border-radius: 5px;
