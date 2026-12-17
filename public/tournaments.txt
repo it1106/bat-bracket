@@ -19,7 +19,12 @@
 
 # Recurring series we don't surface in the app (GUID changes yearly):
 # deny-name กีฬาบุคลากรมหาวิทยาลัย
-# deny-name กีฬาอาวุโสแห่งชาติ
+# Standalone senior events (no youth events). Senior events inside a tournament
+# that also has youth events are kept. Never deny a bare "master": it would hide
+# YOUNG ... MASTER, Thailand Masters and others.
+# deny-name อาวุโส
+# deny-name sawasdee cup
+# deny-name masters games
 
 # Level overrides — Level 1 tournaments whose regulations page has no parseable level:
 # level A2812D92-B33F-4F37-AC72-3310BB1BE0F1 1   # SAT NSDF Badminton Thai Domestic power 2026 Final

@@ -1,5 +1,6 @@
 import type { DiscoveryStore } from './discovery-store'
 import type { TournamentInfo } from './types'
+import { isDenied } from './tournament-exclusions'
 
 export function mergeForApi(
   manualEntries: TournamentInfo[],
@@ -16,17 +17,8 @@ export function mergeForApi(
   for (const e of manualEntries) {
     byId.set(e.id, e)
   }
-  // Patterns are pre-lowercased by the parser; one pass over each entry's name.
-  const matchesAnyPattern = (name: string): boolean => {
-    if (denyNamePatterns.length === 0) return false
-    const folded = name.toLowerCase()
-    for (const p of denyNamePatterns) {
-      if (folded.includes(p)) return true
-    }
-    return false
-  }
   return Array.from(byId.values()).filter(
-    (e) => !denySet.has(e.id) && !matchesAnyPattern(e.name),
+    (e) => !isDenied(e.id, e.name, denySet, denyNamePatterns),
   )
 }
 

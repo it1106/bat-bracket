@@ -23,6 +23,7 @@ jest.mock('../lib/player-index-cache', () => ({
   readPlayerLinks: jest.fn().mockResolvedValue([]),
 }))
 jest.mock('../lib/match-db/sync', () => ({ syncMatchDb: jest.fn() }))
+jest.mock('../lib/tournaments-txt-files', () => ({ readTournamentsTxt: jest.fn(() => '') }))
 
 import { listAllTournaments } from '@/lib/tournaments-registry'
 import { loadDiscovered } from '@/lib/discovery-store'
@@ -32,11 +33,13 @@ import { fetchTournamentPlayerClubs } from '@/lib/bracket-cache'
 import { readIndexCache, writeIndexCache, writeLeaderboardsCache, readIdentityMap, writeIdentityMap } from '@/lib/player-index-cache'
 import { rebuildAll } from '@/lib/player-index-rebuild'
 import { syncMatchDb } from '@/lib/match-db/sync'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 
 describe('rebuildAll', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     ;(loadDiscovered as jest.Mock).mockResolvedValue({ version: 1, entries: [] })
+    ;(readTournamentsTxt as jest.Mock).mockReturnValue('')
     ;(readIdentityMap as jest.Mock).mockResolvedValue(null)
     ;(writeIdentityMap as jest.Mock).mockResolvedValue(undefined)
     ;(syncMatchDb as jest.Mock).mockResolvedValue({ status: 'unchanged' })
@@ -53,6 +56,25 @@ describe('rebuildAll', () => {
       bat: [expect.objectContaining({ tournamentId: 'ID1' })],
       bwf: [expect.objectContaining({ tournamentId: 'ID2' })],
     })
+  })
+
+  it('leaves denied tournaments out of the index and the match DB, listed or discovered', async () => {
+    ;(readTournamentsTxt as jest.Mock).mockReturnValue('# deny-name อาวุโส\n# deny 08E7FE57-56E4-47F9-B072-54C28CA55D56')
+    ;(listAllTournaments as jest.Mock).mockReturnValue([
+      { id: 'YOUTH', provider: 'bat', done: false, name: 'Ponsana 2026' },
+      { id: 'LISTED', provider: 'bat', done: false, name: 'กีฬาอาวุโสแห่งชาติ ครั้งที่ 8' },
+      { id: '08e7fe57-56e4-47f9-b072-54c28ca55d56', provider: 'bat', done: false, name: 'Denied by id' },
+      { id: 'ID2', provider: 'bwf', done: false },
+    ])
+    ;(loadDiscovered as jest.Mock).mockResolvedValue({
+      version: 1, entries: [{ id: 'DISC', name: 'คัดภาค 1 กีฬาอาวุโสแห่งชาติครั้งที่ 9', hasBracket: true }],
+    })
+    ;(readFullCache as jest.Mock).mockResolvedValue({ days: [], groups: [], currentDate: '2026-05-01' })
+    ;(readClubsCache as jest.Mock).mockResolvedValue({})
+    ;(readIndexCache as jest.Mock).mockResolvedValue(null)
+    await rebuildAll()
+    const { bat } = (syncMatchDb as jest.Mock).mock.calls[0][0]
+    expect(bat.map((t: { tournamentId: string }) => t.tournamentId)).toEqual(['YOUTH'])
   })
 
   it('does not sync the match DB when a provider has no tournaments (keeps the previous DB, like the index)', async () => {

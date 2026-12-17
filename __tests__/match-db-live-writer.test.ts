@@ -6,6 +6,7 @@ import { readLiveSchedule } from '@/lib/match-db/live'
 import { getMatchesFull } from '@/lib/matches-full-memcache'
 import { cache as bracketCache, rawHtmlCache, refreshBracketForResult } from '@/lib/bracket-cache'
 import { getCached as getCachedDraws } from '@/lib/draws-cache'
+import { readTournamentsTxt } from '@/lib/tournaments-txt-files'
 import { match } from '../fixtures/matchDbFixtures'
 
 jest.mock('../lib/today', () => ({ getTodayIso: () => '2026-12-04' }))
@@ -22,6 +23,8 @@ jest.mock('../lib/bracket-cache', () => ({
   makeBracketKey: (g: string, d: string) => `${g.toLowerCase()}:${d}`,
   refreshBracketForResult: jest.fn(),
 }))
+
+jest.mock('../lib/tournaments-txt-files', () => ({ readTournamentsTxt: jest.fn(() => '') }))
 
 const day = (matches: ReturnType<typeof match>[], date = '2026-12-04') =>
   ({ data: { days: [{ date, dateIso: '2026-12-04', label: '' }], currentDate: date, groups: [{ type: 'court', court: 'C', matches }] }, ts: 0 })
@@ -91,6 +94,13 @@ describe('refreshLiveSchedule', () => {
     const qf = readLiveSchedule(file)!.matches.find(m => m.source === 'bracket')!
     expect(qf).toMatchObject({ event_name: 'BD U15', round: 'QF', status: 'not_scheduled' })
     bracketCache.clear()
+  })
+
+  test('a denied tournament stays out of the snapshot', async () => {
+    ;(readTournamentsTxt as jest.Mock).mockReturnValueOnce('# deny-name bat open')
+    ;(getMatchesFull as jest.Mock).mockImplementation(() => day([match({ draw: 'MS50', round: 'QF', winner: null, scheduledTime: '14:30',
+      team1: [{ name: 'ก ข', playerId: '1' }], team2: [{ name: 'ค ง', playerId: '2' }] })], '25691204'))
+    await expect(refreshLiveSchedule(['T-BAT'], file)).resolves.toBe(0)
   })
 
   test('nothing live writes an empty snapshot, so finished tournaments drop out', async () => {

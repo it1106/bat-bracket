@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { listAllTournaments } from '@/lib/tournaments-registry'
+import { loadExclusions } from '@/lib/tournament-exclusions'
 import { loadDiscovered } from '@/lib/discovery-store'
 import { readFullCache, readDayCache } from '@/lib/day-cache'
 import { readClubsCache, writeClubsCache } from '@/lib/clubs-cache'
@@ -66,7 +67,11 @@ export async function collectProviderInputs(
 
   const inputs: PlayerIndexTournamentInput[] = []
   const todayIso = getTodayIso()
+  const isExcluded = loadExclusions()
   for (const entry of Array.from(candidates.values())) {
+    // Hidden tournaments (standalone senior events) stay out of player
+    // profiles, leaderboards and the match DB too.
+    if (isExcluded(entry.id, entry.name)) continue
     const pinned = await readFullCache(entry.id)
     const active = pinned ? undefined : opts?.activeData?.get(entry.id.toUpperCase())
     const full = pinned ?? active

@@ -6,6 +6,7 @@ import { getMatchesFull } from '@/lib/matches-full-memcache'
 import { isResolvedMatch } from '@/lib/playerIndex'
 import { parseBracketRounds } from '@/lib/scraper'
 import { getTodayIso } from '@/lib/today'
+import { loadExclusions } from '@/lib/tournament-exclusions'
 import { listAllTournaments, resolveRef } from '@/lib/tournaments-registry'
 import type { BracketRound, MatchesData } from '@/lib/types'
 import { parseBkRounds } from './bk-rounds'
@@ -83,7 +84,9 @@ export async function refreshLiveSchedule(warmedIds: string[], file = liveSchedu
     for (const e of discovered.entries) if (!names.has(e.id.toUpperCase())) names.set(e.id.toUpperCase(), e.name)
 
     const tournaments: LiveTournament[] = []
+    const isExcluded = loadExclusions()
     for (const id of warmedIds) {
+      if (isExcluded(id, names.get(id.toUpperCase()))) continue
       const data = getMatchesFull(id)?.data
       if (!data) continue
       const provider = resolveRef(id)?.provider === 'bwf' ? 'bwf' : 'bat'
