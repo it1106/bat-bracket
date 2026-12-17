@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseBatEvents } from '@/lib/upcoming/bat-events'
-import { readUpcomingEvents, refreshUpcomingBatEvents, parseEventPageLevel, parseEventPageProspectus, MAX_EVENT_PAGES_PER_REFRESH } from '@/lib/upcoming/refresh'
+import { readUpcomingEvents, refreshUpcomingBatEvents, parseEventPageLevel, parseEventPageCategory, parseEventPageProspectus, MAX_EVENT_PAGES_PER_REFRESH } from '@/lib/upcoming/refresh'
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'badmintonthai-events.html'), 'utf8')
 const ids = new Set(parseBatEvents(html).map(e => e.tournamentId).filter(Boolean))
@@ -92,6 +92,32 @@ test('the event page level is read from its ระดับการแข่ง
   expect(parseEventPageLevel(sprc)).toBe(2)
   expect(parseEventPageLevel(noLevelPage)).toBeNull()
   expect(parseEventPageLevel('<div>ระดับการแข่งขัน</div><span> Level 5 </span>')).toBe(5)
+})
+
+const pstm = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'badmintonthai-event-pstm-2027.html'), 'utf8')
+
+test('a ระดับการแข่งขัน that is not a BAT level is the category', () => {
+  expect(parseEventPageLevel(pstm)).toBeNull()
+  expect(parseEventPageCategory(pstm)).toBe('Super 300')
+  expect(parseEventPageCategory(sprc)).toBeNull()
+  const page = (label: string) => `<dt><i></i> ระดับการแข่งขัน</dt>\n <dd>${label}</dd>`
+  expect(parseEventPageCategory(page('International Challenge (Grade 3)'))).toBe('International Challenge')
+  expect(parseEventPageCategory(page('คัดภาค'))).toBe('คัดภาค')
+  for (const none of ['', ' - ']) expect(parseEventPageCategory(page(none))).toBeNull()
+})
+
+test('a page with no level, cached before categories were collected, is read again', async () => {
+  for (let i = 0; i < 5; i++) await refreshUpcomingBatEvents({ ...base, file, now: later(181 * i), fetchEventPage: async () => noLevelPage })
+  const cache = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const [url, other] = Object.keys(cache.pageLevels)
+  delete cache.pageLevels[url].category
+  delete cache.pageLevels[other].category
+  cache.pageLevels[other].level = 3
+  fs.writeFileSync(file, JSON.stringify(cache))
+  const fetchEventPage = jest.fn(async (_u: string) => pstm)
+  await refreshUpcomingBatEvents({ ...base, file, now: later(181 * 5), fetchEventPage })
+  expect(fetchEventPage.mock.calls.map(c => c[0])).toEqual([url])
+  expect(readUpcomingEvents(file).find(e => e.url === url)?.category).toBe('Super 300')
 })
 
 test('an event with no BAT level takes the level from its own page', async () => {

@@ -8,7 +8,7 @@ import { readUpcomingEvents } from '@/lib/upcoming/refresh'
 
 test('levels are filled in and hidden tournaments left out', async () => {
   const e = (name: string, tournamentId: string | null, pageLevel: number | null) =>
-    ({ name, tournamentId, pageLevel, startDate: '2027-01-05', endDate: '2027-01-06', venue: '', url: name, deadline: null })
-  ;(readUpcomingEvents as jest.Mock).mockReturnValue([e('Linked', 'A', 5), e('Unlinked', null, 5), e('กีฬาอาวุโสแห่งชาติ', null, 4)])
-  expect((await listUpcomingEvents()).map(x => [x.name, x.level])).toEqual([['Linked', 2], ['Unlinked', 5]])
+    ({ name, tournamentId, pageLevel, category: 'Super 300', startDate: '2027-01-05', endDate: '2027-01-06', venue: '', url: name, deadline: null })
+  ;(readUpcomingEvents as jest.Mock).mockReturnValue([e('Linked', 'A', 5), e('Unlinked', null, 5), e('Masters', null, null), e('กีฬาอาวุโสแห่งชาติ', null, 4)])
+  expect((await listUpcomingEvents()).map(x => [x.name, x.level, x.category])).toEqual([['Linked', 2, null], ['Unlinked', 5, null], ['Masters', null, 'Super 300']])
 })

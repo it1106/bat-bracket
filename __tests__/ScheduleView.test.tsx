@@ -9,7 +9,7 @@ jest.mock('../components/SubpageHeader', () => ({ __esModule: true, default: () 
 
 const event = (over: Partial<ScheduleEvent>): ScheduleEvent => ({
   name: 'Open 2027', startDate: '2027-01-05', endDate: '2027-01-11', venue: 'Hall A',
-  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, closed: false, prospectus: null, ...over,
+  url: 'https://badmintonthai.or.th/e/1', level: 4, category: null, deadline: null, closed: false, prospectus: null, ...over,
 })
 function show(events: ScheduleEvent[], lang: 'en' | 'th' = 'en') {
   localStorage.setItem('batbracket.lang', lang)
@@ -94,6 +94,21 @@ describe('search and level filter', () => {
     expect(names()).toEqual(['คัดภาค 3 กีฬาเยาวชนแห่งชาติ'])
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(names()).toHaveLength(3)
+  })
+
+  test('a category stands in for a missing level, in the row and the filter', () => {
+    show([...list, event({ name: 'Thailand Masters', level: null, category: 'Super 300' }),
+      event({ name: 'Qualifier', level: null, category: 'คัดภาค' })])
+    expect(within(rowOf('Thailand Masters')).getByText('Super 300')).toBeTruthy()
+    expect(within(rowOf('Qualifier')).getByText('Regional qualifier')).toBeTruthy()
+    const group = within(screen.getByRole('group', { name: 'Level' }))
+    expect(group.getAllByRole('button').map(b => b.textContent))
+      .toEqual(['All levels', 'L4', 'L6', 'Super 300', 'Regional qualifier', 'No level yet'])
+    fireEvent.click(group.getByText('Super 300'))
+    expect(group.getByText('Super 300').getAttribute('aria-pressed')).toBe('true')
+    expect(names()).toEqual(['Thailand Masters'])
+    fireEvent.click(group.getByText('No level yet'))
+    expect(names()).toEqual(['คัดภาค 3 กีฬาเยาวชนแห่งชาติ'])
   })
 
   test('only levels in the list are offered, and they combine with search', () => {
