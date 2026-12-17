@@ -104,6 +104,28 @@ test('calendar spans both months and stacks tournaments that overlap', () => {
   expect(rowOf('January Cup')).toBeTruthy()
 })
 
+test('calendar event bars and filters use matching category colors', () => {
+  const categories = [
+    { label: 'L4', color: 'BAT', level: 4, category: null },
+    { label: 'BWF', color: 'BWF', level: null, category: 'BWF' },
+    { label: 'BWF Jr.', color: 'BWF Jr.', level: null, category: 'BWF Jr.' },
+    { label: 'Others', color: 'Others', level: null, category: 'Others' },
+    { label: 'No level yet', color: 'none', level: null, category: null },
+  ] as const
+  show(categories.map(({ level, category }, index) => event({
+    name: `Cup ${index + 1}`, startDate: '2026-12-20', endDate: '2026-12-20',
+    url: `https://badmintonthai.or.th/e/${index + 1}`, level, category,
+  })))
+  fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+  const calendar = screen.getByRole('region', { name: 'December 2026' })
+  categories.forEach(({ label, color }, index) => {
+    const filter = screen.getByRole('button', { name: label })
+    const eventLink = within(calendar).getByRole('link', { name: `Cup ${index + 1} · ${label} · 20 Dec` })
+    expect(filter.querySelector('.sch-cal-swatch')?.getAttribute('data-event-color')).toBe(color)
+    expect(eventLink.closest('.sch-cal-event')?.getAttribute('data-event-color')).toBe(color)
+  })
+})
+
 describe('search and level filter', () => {
   const list = [
     event({ name: 'YOUNG – PHRAE MASTER 2026', level: 4 }),

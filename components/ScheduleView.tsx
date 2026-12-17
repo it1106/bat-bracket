@@ -42,8 +42,11 @@ export function dateRange(start: string, end: string, lang: Lang): string {
 type LevelFilter = number | EventCategory | 'none' | null
 
 const CATEGORIES: EventCategory[] = ['BWF', 'BWF Jr.', 'Others']
-const filterOf = (e: ScheduleEvent): LevelFilter => e.level ?? e.category ?? 'none'
+const filterOf = (e: ScheduleEvent): Exclude<LevelFilter, null> => e.level ?? e.category ?? 'none'
 const categoryLabel = (category: EventCategory, lang: Lang) => (category === 'Others' && lang === 'th' ? 'อื่นๆ' : category)
+const eventColor = (filter: Exclude<LevelFilter, null>) => typeof filter === 'number' ? 'BAT' : filter
+const levelLabel = (filter: Exclude<LevelFilter, null>, lang: Lang, noLevel: string) =>
+  filter === 'none' ? noLevel : typeof filter === 'number' ? `L${filter}` : categoryLabel(filter, lang)
 
 /** Events whose name holds every word typed, in any order, at the chosen level. */
 export function filterEvents(events: ScheduleEvent[], query: string, level: LevelFilter): ScheduleEvent[] {
@@ -85,9 +88,9 @@ function moveMonth(month: string, offset: number): string {
   return isoDate(date).slice(0, 7)
 }
 
-function EventName({ event }: { event: ScheduleEvent }) {
+function EventName({ event, label }: { event: ScheduleEvent; label?: string }) {
   return /^https?:\/\//.test(event.url)
-    ? <a href={event.url} target="_blank" rel="noopener noreferrer">{event.name}</a>
+    ? <a href={event.url} target="_blank" rel="noopener noreferrer" aria-label={label}>{event.name}</a>
     : <span>{event.name}</span>
 }
 
@@ -155,15 +158,20 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
                     aria-label={format(date, lang, { dateStyle: 'full' })}>{Number(date.slice(8))}</time>
                 </div>
               ))}
-              {bars.map(({ event, start, end, lane }) => (
-                <div className="sch-cal-event" key={eventKey(event)}
-                  style={{ gridColumn: `${start + 1} / ${end + 2}`, gridRow: lane + 2 }}
-                  data-continues-before={week[start] > event.startDate}
-                  data-continues-after={week[end] < event.endDate}
-                  title={`${event.name} · ${dateRange(event.startDate, event.endDate, lang)}`}>
-                  <EventName event={event} />
-                </div>
-              ))}
+              {bars.map(({ event, start, end, lane }) => {
+                const filter = filterOf(event)
+                const description = `${event.name} · ${levelLabel(filter, lang, t('schNoLevel'))} · ${dateRange(event.startDate, event.endDate, lang)}`
+                return (
+                  <div className="sch-cal-event" key={eventKey(event)}
+                    style={{ gridColumn: `${start + 1} / ${end + 2}`, gridRow: lane + 2 }}
+                    data-event-color={eventColor(filter)}
+                    data-continues-before={week[start] > event.startDate}
+                    data-continues-after={week[end] < event.endDate}
+                    title={description}>
+                    <EventName event={event} label={description} />
+                  </div>
+                )
+              })}
             </div>
           )
         })}
@@ -171,13 +179,21 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
       {monthEvents.length === 0 && events.length > 0 && <p className="sch-cal-empty" role="status">{t('schEmptyMonth')}</p>}
       {monthEvents.length > 0 && (
         <ul className="sch-cal-agenda" aria-label={t('schMonthEvents')}>
-          {monthEvents.map(event => (
-            <li key={eventKey(event)}>
-              <span className="sch-cal-range">{dateRange(event.startDate, event.endDate, lang)}</span>
-              <div className="sch-name"><EventName event={event} /></div>
-              {event.venue && <div className="sch-venue">{event.venue}</div>}
-            </li>
-          ))}
+          {monthEvents.map(event => {
+            const filter = filterOf(event)
+            return (
+              <li key={eventKey(event)}>
+                <div className="sch-cal-meta">
+                  <span className="sch-cal-range">{dateRange(event.startDate, event.endDate, lang)}</span>
+                  <span className="sch-cal-category" data-event-color={eventColor(filter)}>
+                    {levelLabel(filter, lang, t('schNoLevel'))}
+                  </span>
+                </div>
+                <div className="sch-name"><EventName event={event} /></div>
+                {event.venue && <div className="sch-venue">{event.venue}</div>}
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>
@@ -238,8 +254,10 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
             {levels.map(l => (
               <button key={l ?? 'all'} type="button" aria-pressed={level === l}
                 className={`lb-tab${level === l ? ' lb-active' : ''}`} onClick={() => setLevel(l)}>
-                {l === null ? t('schAllLevels') : l === 'none' ? t('schNoLevel')
-                  : typeof l === 'string' ? categoryLabel(l, lang) : `L${l}`}
+                {view === 'calendar' && l !== null && (
+                  <span className="sch-cal-swatch" data-event-color={eventColor(l)} aria-hidden="true" />
+                )}
+                {l === null ? t('schAllLevels') : levelLabel(l, lang, t('schNoLevel'))}
               </button>
             ))}
           </div>
