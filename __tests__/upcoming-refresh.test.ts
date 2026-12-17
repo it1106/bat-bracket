@@ -143,3 +143,49 @@ test('BAT level wins; the event page fills the gap', async () => {
   expect(eventLevel(null, 2)).toBe(2)
   expect(eventLevel(null, null)).toBeNull()
 })
+
+// Starlight Thailand Granular X HNDRD 2027 #1: "รับสมัครถึง 13 ม.ค. 2570".
+const NOTICE = 'รับสมัครถึง 13 ม.ค. 2570'
+const deadlineOf = () => readUpcomingEvents(file).find(e => e.name.startsWith('Starlight Thailand Granular X HNDRD 2027 ครั้งที่ 1'))?.deadline
+const withoutNotice = html.replace(/<div class="event-countdown[^>]*>(?:(?!<\/div>)[\s\S])*13 ม\.ค\. 2570<\/div>/, '')
+const refreshAt = (page: string, now: Date) => refreshUpcomingBatEvents({ ...base, fetchHtml: async () => page, file, now })
+
+test('the calendar deadlines are read, and only where shown', async () => {
+  await refreshAt(html, t0)
+  expect(readUpcomingEvents(file).map(e => e.deadline).filter(Boolean)).toEqual(['2027-01-07', '2027-01-13', '2027-01-27'])
+  expect(deadlineOf()).toBe('2027-01-13')
+})
+
+test('a moved deadline is taken and reported as a change', async () => {
+  await refreshAt(html, t0)
+  expect(await refreshAt(html.replace(NOTICE, 'รับสมัครถึง 15 ม.ค. 2570'), later(181))).toEqual({ changed: true })
+  expect(deadlineOf()).toBe('2027-01-15')
+})
+
+test('a passed deadline is kept once the calendar stops showing it', async () => {
+  expect(withoutNotice).not.toBe(html)
+  await refreshAt(html, t0)
+  await refreshAt(withoutNotice, new Date('2027-01-13T17:30:00Z')) // 14 Jan in Bangkok
+  expect(deadlineOf()).toBe('2027-01-13')
+})
+
+test('a deadline withdrawn before its day is dropped', async () => {
+  await refreshAt(html, t0)
+  await refreshAt(withoutNotice, later(181))
+  expect(deadlineOf()).toBeNull()
+})
+
+test('a notice without a readable date keeps the known deadline', async () => {
+  await refreshAt(html, t0)
+  await refreshAt(html.replace(NOTICE, 'เหลือเวลาอีก 2 วัน'), later(181))
+  expect(deadlineOf()).toBe('2027-01-13')
+})
+
+test('a cache written before deadlines were read still loads', async () => {
+  await refreshAt(html, t0)
+  const c = JSON.parse(fs.readFileSync(file, 'utf8'))
+  for (const e of c.events) delete e.deadline
+  fs.writeFileSync(file, JSON.stringify(c))
+  expect(readUpcomingEvents(file)).toHaveLength(70)
+  expect(deadlineOf()).toBeNull()
+})

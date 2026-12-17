@@ -8,7 +8,7 @@ import { pointsFor } from '@/lib/points/bat-points'
 import { fixtureInputs } from '../fixtures/matchDbFixtures'
 
 const event = (name: string, startDate: string, endDate: string, level: number | null, tournamentId: string | null) =>
-  ({ name, startDate, endDate, venue: `${name} hall`, url: `https://badmintonthai.or.th/e/${name}`, tournamentId, level })
+  ({ name, startDate, endDate, venue: `${name} hall`, url: `https://badmintonthai.or.th/e/${name}`, tournamentId, level, deadline: name === 'Rising Star' ? '2026-11-18' : null })
 const upcoming = [
   event('Past Open', '2026-10-28', '2026-11-01', 3, 'AAAAAAAA-0000-0000-0000-000000000001'),
   event('Rising Star', '2026-12-11', '2026-12-15', 2, 'DC858D20-BA8A-45A9-95C5-2DEC4742C0C7'),
@@ -34,6 +34,11 @@ describe('upcoming_tournaments and bat_points', () => {
     ])
   })
 
+  test('entry_deadline holds the last day to apply, NULL when unknown', async () => {
+    const r = await reader.query('SELECT name, entry_deadline FROM upcoming_tournaments ORDER BY start_date')
+    expect(r.rows).toEqual([['Rising Star', '2026-11-18'], ['Regional Qualifier', null]])
+  })
+
   test('bat_points covers every level, age and round', async () => {
     const r = await reader.query('SELECT count(*), count(DISTINCT level), count(DISTINCT age_group), count(DISTINCT round) FROM bat_points')
     expect(r.rows).toEqual([[378, 6, 7, 9]])
@@ -57,7 +62,7 @@ describe('upcoming_tournaments and bat_points', () => {
     expect(SCHEMA_NOTES).toContain(UPCOMING_BY_LEVEL_SQL)
     expect(SCHEMA_NOTES).toContain(POINTS_SQL)
     const r = await reader.query(UPCOMING_BY_LEVEL_SQL, [2])
-    expect(r.columns).toEqual(['name', 'start_date', 'end_date', 'venue', 'level'])
+    expect(r.columns).toEqual(['name', 'start_date', 'end_date', 'venue', 'level', 'entry_deadline'])
     expect(r.rows.map(row => row[0])).toEqual(['Rising Star'])
   })
 })
@@ -71,7 +76,9 @@ test('a changed upcoming list changes the source version', async () => {
     expect((await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: extras(upcoming) })).status).toBe('built')
     expect((await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: extras(upcoming) })).status).toBe('unchanged')
     const relevelled = upcoming.map(e => (e.name === 'Rising Star' ? { ...e, level: 3 } : e))
+    const extended = relevelled.map(e => (e.name === 'Rising Star' ? { ...e, deadline: '2026-11-20' } : e))
     expect((await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: extras(relevelled) })).status).toBe('built')
+    expect((await syncMatchDb({ bat: [bat], bwf: [bwf] }, { file, loadExtras: extras(extended) })).status).toBe('built')
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 

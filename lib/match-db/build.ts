@@ -195,12 +195,12 @@ export function writeMatchDb(file: string, inputs: MatchDbInputs): { matches: nu
       insertEntryClubSwitches(db)
       const insChange = db.prepare('INSERT INTO club_changes (player_key, from_club, to_club, noticed_at, previous_check_at) VALUES (?, ?, ?, ?, ?)')
       for (const c of inputs.clubChanges ?? []) insChange.run(c.playerKey, c.fromClub, c.toClub, c.noticedAt, c.previousCheckAt)
-      const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      const insUpcoming = db.prepare(`INSERT INTO upcoming_tournaments (name, start_date, end_date, venue, level, tournament_id, url, entry_deadline)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       const today = inputs.today ?? bangkokToday()
       for (const e of inputs.upcoming ?? []) {
         if (e.endDate < today) continue
-        insUpcoming.run(e.name, e.startDate, e.endDate, e.venue || null, e.level, e.tournamentId, e.url)
+        insUpcoming.run(e.name, e.startDate, e.endDate, e.venue || null, e.level, e.tournamentId, e.url, e.deadline ?? null)
       }
       const insPoints = db.prepare('INSERT INTO bat_points (level, age_group, round, points) VALUES (?, ?, ?, ?)')
       for (let level = 1; level <= 6; level++) {

@@ -11,6 +11,9 @@ export type BatEvent = {
   url: string
   /** Upper-cased bat.tournamentsoftware.com GUID, or null when not linked yet. */
   tournamentId: string | null
+  /** Last day to apply (ISO CE); null when the card shows none (not announced,
+   *  or entries closed). Undefined when it shows a notice with no readable date. */
+  deadline?: string | null
 }
 
 const MONTHS: Record<string, number> = {
@@ -59,6 +62,14 @@ function text(html: string): string {
 
 const GUID = /bat\.tournamentsoftware\.com\/tournament\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
 
+/** The card's "รับสมัครถึง 7 ม.ค. 2570" notice. See BatEvent.deadline. */
+function cardDeadline(card: string): string | null | undefined {
+  const notice = /class="event-countdown[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(card)
+  if (!notice) return null
+  const date = /รับสมัคร\s*ถึง\s*(.+)$/.exec(text(notice[1]))
+  return (date && parseThaiDateRange(date[1])?.endDate) ?? undefined
+}
+
 export function parseBatEvents(html: string): BatEvent[] {
   const events: BatEvent[] = []
   const seen = new Set<string>()
@@ -76,7 +87,7 @@ export function parseBatEvents(html: string): BatEvent[] {
       if (seen.has(tournamentId)) continue
       seen.add(tournamentId)
     }
-    events.push({ name, ...range, venue, url: title[1], tournamentId })
+    events.push({ name, ...range, venue, url: title[1], tournamentId, deadline: cardDeadline(card) })
   }
   return events
 }

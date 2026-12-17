@@ -13,7 +13,7 @@ describe('match DB schema', () => {
     expect(views).toEqual(['player_matches'])
     const playerCols = (db.prepare('PRAGMA table_info(players)').all() as Array<{ name: string }>).map(c => c.name)
     expect(playerCols).toEqual(expect.arrayContaining(['linked_key', 'birth_year', 'dob']))
-    expect(MATCH_DB_SCHEMA_VERSION).toBe(6)
+    expect(MATCH_DB_SCHEMA_VERSION).toBe(7)
     const mpCols = (db.prepare("PRAGMA table_info(match_players)").all() as Array<{ name: string }>).map(c => c.name)
     expect(mpCols).toContain("player_id")
     expect(SCHEMA_NOTES.length).toBeGreaterThan(100)

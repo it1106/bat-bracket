@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
+import { bangkokToday } from '@/lib/match-db/build'
 import { matchDbPath } from '@/lib/match-db/schema'
 import { resolveBatLevel } from '@/lib/providers/bat-level-runtime'
 import { readMeta } from '@/lib/tournament-meta'
@@ -19,6 +20,7 @@ const cacheSchema = z.object({
   events: z.array(z.object({
     name: z.string(), startDate: z.string(), endDate: z.string(), venue: z.string(),
     url: z.string(), tournamentId: z.string().nullable(),
+    deadline: z.string().nullable().default(null),
   })),
   /** Tournament ID -> level found so far, so a newly resolved level counts as a change. */
   levels: z.record(z.string(), z.number().nullable()).optional(),
@@ -96,6 +98,7 @@ export async function refreshUpcomingBatEvents(deps: {
     console.warn('[upcoming] no events parsed; keeping the cached list')
     return { changed: false }
   }
+  events = withKnownDeadlines(events, previous?.events ?? [], now)
   // Look up levels first (cheap: checked tournaments are skipped), so the
   // rebuild this refresh triggers already has them.
   const ids = Array.from(new Set(events.map(e => e.tournamentId).filter((id): id is string => !!id)))
@@ -119,6 +122,20 @@ export async function refreshUpcomingBatEvents(deps: {
     return { changed: false }
   }
   return { changed }
+}
+
+/** The calendar drops an event's deadline once entries close, so a known one
+ *  that has passed is kept, as is one whose notice no longer shows a readable
+ *  date. A deadline removed before its day was withdrawn, and is dropped. */
+function withKnownDeadlines(events: BatEvent[], previous: BatEvent[], now: Date): BatEvent[] {
+  const known = new Map(previous.map(e => [e.url, e.deadline ?? null]))
+  const today = bangkokToday(now)
+  return events.map(e => {
+    if (e.deadline) return e
+    const last = known.get(e.url) ?? null
+    const keep = last !== null && (e.deadline === undefined || last < today)
+    return { ...e, deadline: keep ? last : null }
+  })
 }
 
 /** An upcoming event's level: BAT's tournament page wins, its own page fills the gap. */

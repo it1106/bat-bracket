@@ -2,7 +2,7 @@ import path from 'path'
 
 /** Bump when tables/columns change, so the next sync rebuilds even if the
  *  match data itself is unchanged. */
-export const MATCH_DB_SCHEMA_VERSION = 6
+export const MATCH_DB_SCHEMA_VERSION = 7
 
 export function matchDbPath(): string {
   return process.env.BATMATCH_DB || path.join(process.cwd(), '.cache', 'batmatch.db')
@@ -149,7 +149,8 @@ CREATE TABLE upcoming_tournaments (
   venue TEXT,
   level INTEGER,
   tournament_id TEXT,
-  url TEXT
+  url TEXT,
+  entry_deadline TEXT
 );
 
 CREATE TABLE bat_points (
@@ -163,7 +164,7 @@ CREATE TABLE bat_points (
 
 /** Upcoming BAT tournaments at a given level or higher (Level 1 is the
  *  highest), soonest first. Parameter: level. Quoted in SCHEMA_NOTES. */
-export const UPCOMING_BY_LEVEL_SQL = `SELECT name, start_date, end_date, venue, level
+export const UPCOMING_BY_LEVEL_SQL = `SELECT name, start_date, end_date, venue, level, entry_deadline
 FROM upcoming_tournaments
 WHERE level <= ?
 ORDER BY start_date`
@@ -206,7 +207,7 @@ export const SCHEMA_NOTES = `BATMatch match database — conventions:
 ${OPPONENT_BIRTH_YEARS_SQL}
 - Who beat a player: the score is matches.score_text (not a player_matches column). A player's losses, newest first (params: provider, player_key):
 ${LOSSES_SQL}
-- upcoming_tournaments lists BAT tournaments that have not finished yet, from the Badminton Association of Thailand's calendar (badmintonthai.or.th): name, start_date/end_date (ISO), venue, level (BAT level 1-6, 1 is the highest, from the BAT tournament page or else the event's own badmintonthai.or.th page; NULL when neither states one yet, so a NULL level may still turn out to be any level; when no upcoming row has the asked level but some have NULL, never say there is no level 2 (or whichever level): say no upcoming level-2 event has been announced with a level yet (Thai: ยังไม่มีรายการ level 2 ที่ประกาศระดับแล้ว), and say how many upcoming events have no level yet) and tournament_id (the BAT tournament id, NULL when the calendar has no link yet). It holds no matches or entries. Upcoming tournaments at level 2 or higher, soonest first (param: level):
+- upcoming_tournaments lists BAT tournaments that have not finished yet, from the Badminton Association of Thailand's calendar (badmintonthai.or.th): name, start_date/end_date (ISO), venue, level (BAT level 1-6, 1 is the highest, from the BAT tournament page or else the event's own badmintonthai.or.th page; NULL when neither states one yet, so a NULL level may still turn out to be any level; when no upcoming row has the asked level but some have NULL, never say there is no level 2 (or whichever level): say no upcoming level-2 event has been announced with a level yet (Thai: ยังไม่มีรายการ level 2 ที่ประกาศระดับแล้ว), and say how many upcoming events have no level yet), tournament_id (the BAT tournament id, NULL when the calendar has no link yet) and entry_deadline (ISO, the last day to apply; entries are closed when it is before today; NULL when the calendar shows no date, which does not say whether entries are open or closed: say the deadline is not known (Thai: ยังไม่ทราบวันปิดรับสมัคร), never guess one). It holds no matches or entries. Upcoming tournaments at level 2 or higher, soonest first (param: level):
 ${UPCOMING_BY_LEVEL_SQL}
 - bat_points is BAT's accumulated ranking-points table: points for a finish by level (1-6), age_group ('Open' for MS/WS/MD/WD/XD with no age; U19, U17, U15, U13, U11, U9) and round ('Winner', 'RunnerUp', 'SF', 'QF', 'R16', 'R32', 'R64', 'R128', 'R256'). Points are the same for every discipline in an age group (BS U15 and GD U15 share a row). E.g. the BS U15 Level 2 winner (params: 2, 'U15', 'Winner'):
 ${POINTS_SQL}
