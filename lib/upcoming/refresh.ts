@@ -21,6 +21,7 @@ const cacheSchema = z.object({
     name: z.string(), startDate: z.string(), endDate: z.string(), venue: z.string(),
     url: z.string(), tournamentId: z.string().nullable(),
     deadline: z.string().nullable().default(null),
+    closed: z.boolean().default(false),
   })),
   /** Tournament ID -> level found so far, so a newly resolved level counts as a change. */
   levels: z.record(z.string(), z.number().nullable()).optional(),

@@ -466,7 +466,7 @@ export type TKey =
   | 'bracketFitWidth' | 'bracketPrevMatch' | 'bracketNextMatch'
   | 'filterByClub' | 'filtersLabel'
   | 'schTitle' | 'schSource' | 'schEmpty' | 'schEvent' | 'schDate' | 'schLocation' | 'schLevel' | 'schDeadline'
-  | 'schNoDeadline' | 'schClosed' | 'schLastDay' | 'schDaysLeft'
+  | 'schNoDeadline' | 'schPassed' | 'schOpen' | 'schDayLeft' | 'schLastDay' | 'schDaysLeft'
   | 'schSearch' | 'schClear' | 'schAllLevels' | 'schNoLevel' | 'schNoMatch'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
@@ -926,7 +926,9 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schLevel: 'Level',
     schDeadline: 'Apply by',
     schNoDeadline: 'No deadline shown',
-    schClosed: 'Closed',
+    schPassed: 'Deadline Passed',
+    schOpen: 'Open',
+    schDayLeft: '1 day left',
     schLastDay: 'Last day',
     schDaysLeft: '{n} days left',
     schSearch: 'Search events by name',
@@ -1387,7 +1389,9 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schLevel: 'ระดับ',
     schDeadline: 'รับสมัครถึง',
     schNoDeadline: 'ไม่ระบุวันปิดรับสมัคร',
-    schClosed: 'ปิดรับสมัครแล้ว',
+    schPassed: 'ปิดรับสมัครแล้ว',
+    schOpen: 'เปิดรับสมัคร',
+    schDayLeft: 'เหลือ 1 วัน',
     schLastDay: 'วันสุดท้าย',
     schDaysLeft: 'เหลือ {n} วัน',
     schSearch: 'ค้นหาชื่อรายการ',

@@ -14,6 +14,9 @@ export type BatEvent = {
   /** Last day to apply (ISO CE); null when the card shows none (not announced,
    *  or entries closed). Undefined when it shows a notice with no readable date. */
   deadline?: string | null
+  /** The card links to the draws, programme or results, all published after
+   *  entries close, so entries are closed even when no deadline is known. */
+  closed?: boolean
 }
 
 const MONTHS: Record<string, number> = {
@@ -70,6 +73,8 @@ function cardDeadline(card: string): string | null | undefined {
   return (date && parseThaiDateRange(date[1])?.endDate) ?? undefined
 }
 
+const AFTER_ENTRIES = /class="event-card__btn[^"]*"[^>]*>\s*(?:สายการแข่งขัน|โปรแกรมการแข่งขัน|สรุปผลการแข่งขัน|จบการแข่งขัน)\s*</
+
 export function parseBatEvents(html: string): BatEvent[] {
   const events: BatEvent[] = []
   const seen = new Set<string>()
@@ -87,7 +92,7 @@ export function parseBatEvents(html: string): BatEvent[] {
       if (seen.has(tournamentId)) continue
       seen.add(tournamentId)
     }
-    events.push({ name, ...range, venue, url: title[1], tournamentId, deadline: cardDeadline(card) })
+    events.push({ name, ...range, venue, url: title[1], tournamentId, deadline: cardDeadline(card), closed: AFTER_ENTRIES.test(card) })
   }
   return events
 }

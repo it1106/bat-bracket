@@ -14,9 +14,11 @@ export interface ScheduleEvent {
   url: string
   level: number | null
   deadline: string | null
+  /** Entries are known to have closed, even with no deadline to show. */
+  closed: boolean
 }
 
-/** Deadlines this close (in days) are highlighted. */
+/** Deadlines this close (in days) get the orange pill. */
 const SOON_DAYS = 7
 
 const format = (iso: string, lang: Lang, opts: Intl.DateTimeFormatOptions) =>
@@ -45,18 +47,21 @@ export function filterEvents(events: ScheduleEvent[], query: string, level: Leve
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
 
-function Deadline({ deadline, today }: { deadline: string | null; today: string }) {
+/** Red once entries have closed, orange in the last SOON_DAYS, green before
+ *  that. No pill when nothing says whether entries are still open. */
+function Deadline({ event, today }: { event: ScheduleEvent; today: string }) {
   const { lang, t } = useLanguage()
-  if (!deadline) return <span className="sch-none" title={t('schNoDeadline')} aria-label={t('schNoDeadline')}>—</span>
-  const left = daysBetween(today, deadline)
-  const note = left < 0 ? t('schClosed')
-    : left === 0 ? t('schLastDay')
-    : left <= SOON_DAYS ? t('schDaysLeft').replace('{n}', String(left))
-    : null
+  const { deadline } = event
+  const left = deadline ? daysBetween(today, deadline) : null
+  const passed = left !== null ? left < 0 : event.closed || event.startDate <= today
+  if (left === null && !passed) return <span className="sch-none" title={t('schNoDeadline')} aria-label={t('schNoDeadline')}>—</span>
+  const [tone, label] = passed || left === null ? ['passed', t('schPassed')]
+    : left > SOON_DAYS ? ['open', t('schOpen')]
+    : ['soon', left === 0 ? t('schLastDay') : left === 1 ? t('schDayLeft') : t('schDaysLeft').replace('{n}', String(left))]
   return (
-    <span className={left < 0 ? 'sch-closed' : undefined}>
-      {dayMonth(deadline, lang)}
-      {note && <span className={`sch-note${left >= 0 ? ' sch-note--soon' : ''}`}>{note}</span>}
+    <span className="sch-due">
+      {deadline && <span className={passed ? 'sch-none' : undefined}>{dayMonth(deadline, lang)}</span>}
+      <span className={`sch-pill sch-pill--${tone}`}>{label}</span>
     </span>
   )
 }
@@ -142,7 +147,7 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
                     </td>
                     <td role="cell" className="sch-deadline">
                       <span className="sch-label" aria-hidden="true">{t('schDeadline')}</span>
-                      <Deadline deadline={e.deadline} today={today} />
+                      <Deadline event={e} today={today} />
                     </td>
                   </tr>
                 ))}

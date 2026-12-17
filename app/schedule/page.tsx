@@ -15,7 +15,7 @@ export default async function SchedulePage() {
   const events = (await listUpcomingEvents())
     .filter(e => e.endDate >= today)
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate))
-    .map(({ name, startDate, endDate, venue, url, level, deadline }) =>
-      ({ name, startDate, endDate, venue, url, level, deadline: deadline ?? null }))
+    .map(({ name, startDate, endDate, venue, url, level, deadline, closed }) =>
+      ({ name, startDate, endDate, venue, url, level, deadline: deadline ?? null, closed: closed ?? false }))
   return <ScheduleView events={events} today={today} />
 }

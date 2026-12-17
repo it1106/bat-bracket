@@ -189,3 +189,9 @@ test('a cache written before deadlines were read still loads', async () => {
   expect(readUpcomingEvents(file)).toHaveLength(70)
   expect(deadlineOf()).toBeNull()
 })
+
+test('an upcoming event whose draws are out counts as closed', async () => {
+  await refreshAt(html, t0)
+  const closed = readUpcomingEvents(file).filter(e => e.closed && e.endDate >= '2026-12-11').map(e => e.startDate)
+  expect(closed).toEqual(['2026-12-11', '2026-12-18', '2026-12-23', '2026-12-26'])
+})

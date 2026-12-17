@@ -9,7 +9,7 @@ jest.mock('../components/SubpageHeader', () => ({ __esModule: true, default: () 
 
 const event = (over: Partial<ScheduleEvent>): ScheduleEvent => ({
   name: 'Open 2027', startDate: '2027-01-05', endDate: '2027-01-11', venue: 'Hall A',
-  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, ...over,
+  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, closed: false, ...over,
 })
 function show(events: ScheduleEvent[], lang: 'en' | 'th' = 'en') {
   localStorage.setItem('batbracket.lang', lang)
@@ -26,10 +26,19 @@ test('a row shows name, date, location, level and deadline, the name linking to 
 })
 
 test.each([
-  ['2026-12-16', 'Closed'], ['2026-12-17', 'Last day'], ['2026-12-20', '3 days left'],
-])('a deadline of %s reads "%s"', (deadline, note) => {
+  ['2026-12-16', 'Deadline Passed', 'passed'],
+  ['2026-12-17', 'Last day', 'soon'],
+  ['2026-12-18', '1 day left', 'soon'],
+  ['2026-12-24', '7 days left', 'soon'],
+  ['2026-12-25', 'Open', 'open'],
+])('a deadline of %s reads "%s" in a %s pill', (deadline, label, tone) => {
   show([event({ deadline })])
-  expect(within(rowOf('Open 2027')).getByText(note)).toBeTruthy()
+  expect(within(rowOf('Open 2027')).getByText(label).className).toContain(`sch-pill--${tone}`)
+})
+
+test('an event known to be closed, or already started, has passed even with no date', () => {
+  show([event({ name: 'Drawn', closed: true }), event({ name: 'Started', startDate: '2026-12-17' })])
+  for (const name of ['Drawn', 'Started']) expect(within(rowOf(name)).getByText('Deadline Passed')).toBeTruthy()
 })
 
 test('an unknown deadline says so rather than guessing', () => {
