@@ -10,7 +10,7 @@ import { noteDaily } from './daily-history'
 
 const pageLoads = sharedCounter('__pageviewStats', 'pageview-stats.json', { countStarts: false })
 
-const KNOWN = ['player', 'leaderboards', 'country-matrix', 'disclaimer', 'privacy', 'bmstats']
+const KNOWN = ['player', 'leaderboards', 'country-matrix', 'disclaimer', 'privacy', 'bmstats', 'schedule']
 const MAX_PATH = 200
 
 /** The type of page a path belongs to, or null if it is not a usable path. */

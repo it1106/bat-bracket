@@ -4675,3 +4675,47 @@ html.dark .follow-beta {
   resize: vertical;
 }
 .bms-announcement-textarea:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 1px; }
+
+/* ── Tournament schedule page (/schedule, .sch-*) ── */
+.lb-hdr .lb-sub a { color: var(--brand-fg); text-decoration: underline; }
+.sch-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  font-size: calc(14px * var(--text-scale)); line-height: 1.45; }
+.sch-table th { text-align: left; font-weight: 600; }
+.sch-table thead th { padding: 10px 12px; background: var(--surface-2); color: var(--muted);
+  font-size: calc(12px * var(--text-scale)); white-space: nowrap; }
+.sch-month th { padding: 16px 12px 6px; color: var(--brand-fg); font-size: calc(14px * var(--text-scale)); }
+.sch-row td { padding: 10px 12px; border-top: 1px solid var(--row-sep); vertical-align: top; }
+.sch-name { font-weight: 600; overflow-wrap: anywhere; }
+.sch-name a { color: var(--brand-fg); text-decoration: none; }
+.sch-name a:hover { text-decoration: underline; }
+.sch-name a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.sch-date, .sch-deadline { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sch-venue { color: var(--muted); overflow-wrap: anywhere; }
+.sch-badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-weight: 600;
+  font-size: calc(12px * var(--text-scale)); background: var(--info-bg); color: var(--info-fg); }
+.sch-none, .sch-closed { color: var(--muted); }
+.sch-note { display: block; font-size: calc(12px * var(--text-scale)); }
+.sch-note--soon { color: var(--track-fg); font-weight: 600; }
+.sch-label { display: none; }
+
+/* Phones: each row is a card. Name and level on top, then date, venue and
+   the labelled deadline, so nothing scrolls sideways. */
+@media (max-width: 640px) {
+  .sch-table, .sch-table tbody { display: block; }
+  .sch-table { background: none; border: none; border-radius: 0; overflow: visible; }
+  .sch-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sch-month { display: block; }
+  .sch-month th { display: block; padding: 14px 2px 8px; font-size: calc(15px * var(--text-scale)); }
+  .sch-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px 14px;
+    margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .sch-row td { display: block; padding: 0; border: none; }
+  .sch-name { grid-area: 1 / 1; font-size: calc(15px * var(--text-scale)); }
+  .sch-name a { display: block; padding: 2px 0; }
+  .sch-level { grid-area: 1 / 2; }
+  .sch-date { grid-area: 2 / 1 / 3 / 3; }
+  .sch-venue { grid-area: 3 / 1 / 4 / 3; }
+  .sch-deadline { grid-area: 4 / 1 / 5 / 3; margin-top: 4px; }
+  .sch-label { display: inline; color: var(--muted); margin-right: 6px; }
+  .sch-note { display: inline; margin-left: 6px; }
+}

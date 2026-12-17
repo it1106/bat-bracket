@@ -1,0 +1,62 @@
+/**
+ * @jest-environment jsdom
+ */
+import { render, screen, within } from '@testing-library/react'
+import ScheduleView, { dateRange, type ScheduleEvent } from '@/components/ScheduleView'
+import { LanguageProvider } from '@/lib/LanguageContext'
+
+jest.mock('../components/SubpageHeader', () => ({ __esModule: true, default: () => null }))
+
+const event = (over: Partial<ScheduleEvent>): ScheduleEvent => ({
+  name: 'Open 2027', startDate: '2027-01-05', endDate: '2027-01-11', venue: 'Hall A',
+  url: 'https://badmintonthai.or.th/e/1', level: 4, deadline: null, ...over,
+})
+function show(events: ScheduleEvent[], lang: 'en' | 'th' = 'en') {
+  localStorage.setItem('batbracket.lang', lang)
+  return render(<LanguageProvider><ScheduleView events={events} today="2026-12-17" /></LanguageProvider>)
+}
+const rowOf = (name: string) => screen.getByText(name).closest('tr')!
+afterEach(() => localStorage.clear())
+
+test('a row shows name, date, location, level and deadline, the name linking to the source', () => {
+  show([event({ deadline: '2027-01-02' })])
+  const row = within(rowOf('Open 2027'))
+  expect(row.getByRole('link', { name: 'Open 2027' }).getAttribute('href')).toBe('https://badmintonthai.or.th/e/1')
+  for (const text of ['5 – 11 Jan', 'Hall A', 'L4', '2 Jan']) expect(row.getByText(text)).toBeTruthy()
+})
+
+test.each([
+  ['2026-12-16', 'Closed'], ['2026-12-17', 'Last day'], ['2026-12-20', '3 days left'],
+])('a deadline of %s reads "%s"', (deadline, note) => {
+  show([event({ deadline })])
+  expect(within(rowOf('Open 2027')).getByText(note)).toBeTruthy()
+})
+
+test('an unknown deadline says so rather than guessing', () => {
+  show([event({})])
+  expect(within(rowOf('Open 2027')).getByLabelText('No deadline shown')).toBeTruthy()
+})
+
+test('events are grouped by month; a non-web address is not linked', () => {
+  show([event({}), event({ name: 'Feb Cup', startDate: '2027-02-01', endDate: '2027-02-02', url: 'javascript:alert(1)' })])
+  expect(screen.getByText('January 2027')).toBeTruthy()
+  expect(screen.getByText('February 2027')).toBeTruthy()
+  expect(screen.queryByRole('link', { name: 'Feb Cup' })).toBeNull()
+})
+
+test('Thai uses Thai labels and Buddhist years', () => {
+  show([event({ deadline: '2026-12-16' })], 'th')
+  expect(screen.getByText('มกราคม 2570')).toBeTruthy()
+  expect(screen.getByText('ปิดรับสมัครแล้ว')).toBeTruthy()
+})
+
+test('no events shows a message instead of an empty table', () => {
+  show([])
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.getByText(/isn’t available right now/)).toBeTruthy()
+})
+
+test('date ranges', () => {
+  expect(dateRange('2026-12-29', '2027-01-02', 'en')).toBe('29 Dec – 2 Jan')
+  expect(dateRange('2027-01-05', '2027-01-05', 'en')).toBe('5 Jan')
+})

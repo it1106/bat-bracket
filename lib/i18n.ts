@@ -465,6 +465,8 @@ export type TKey =
   | 'categoryAll'
   | 'bracketFitWidth' | 'bracketPrevMatch' | 'bracketNextMatch'
   | 'filterByClub' | 'filtersLabel'
+  | 'schTitle' | 'schSource' | 'schEmpty' | 'schEvent' | 'schDate' | 'schLocation' | 'schLevel' | 'schDeadline'
+  | 'schNoDeadline' | 'schClosed' | 'schLastDay' | 'schDaysLeft'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
   | 'lbThreeSetterWinsHelp' | 'lbComebackWinsHelp' | 'lbDeciderRecordHelp' | 'lb3GamersHelp'
@@ -914,6 +916,18 @@ const dict: Record<Lang, Record<TKey, string>> = {
     bracketNextMatch: 'Next match',
     filterByClub: 'Filter schedule by club',
     filtersLabel: 'Filters',
+    schTitle: 'Tournament schedule',
+    schSource: 'From',
+    schEmpty: 'The schedule isn’t available right now. Check back shortly.',
+    schEvent: 'Event',
+    schDate: 'Date',
+    schLocation: 'Location',
+    schLevel: 'Level',
+    schDeadline: 'Apply by',
+    schNoDeadline: 'No deadline shown',
+    schClosed: 'Closed',
+    schLastDay: 'Last day',
+    schDaysLeft: '{n} days left',
   },
   th: {
     appSubtitle: 'กรุณาตรวจสอบความถูกต้องจากเว็บไซต์ BAT/BWF อีกครั้ง',
@@ -1358,6 +1372,18 @@ const dict: Record<Lang, Record<TKey, string>> = {
     bracketNextMatch: 'คู่ถัดไป',
     filterByClub: 'กรองตารางตามสโมสร',
     filtersLabel: 'ตัวกรอง',
+    schTitle: 'ปฏิทินการแข่งขัน',
+    schSource: 'ข้อมูลจาก',
+    schEmpty: 'ยังไม่มีข้อมูลปฏิทินในขณะนี้ กรุณาลองใหม่ภายหลัง',
+    schEvent: 'รายการ',
+    schDate: 'วันแข่งขัน',
+    schLocation: 'สถานที่',
+    schLevel: 'ระดับ',
+    schDeadline: 'รับสมัครถึง',
+    schNoDeadline: 'ไม่ระบุวันปิดรับสมัคร',
+    schClosed: 'ปิดรับสมัครแล้ว',
+    schLastDay: 'วันสุดท้าย',
+    schDaysLeft: 'เหลือ {n} วัน',
   },
 }
 

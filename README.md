@@ -25,6 +25,8 @@ Android.
   expiring, and when points drop out. A projected next-week ranking runs as a
   beta on the U15 and U17 boards.
 - **Leaderboards** — career titles, wins, win percentage and court time.
+- **Tournament schedule** (`/schedule`) — upcoming BAT tournaments with date,
+  venue, level and application deadline, each linked to badmintonthai.or.th.
 - **Tournament stats** — entry and country breakdowns, a country head-to-head
   matrix (also as a standalone full-page view), and an event breakdown table.
 - **Road to Final** — round by round, who a player could still meet on the

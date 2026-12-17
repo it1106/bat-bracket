@@ -7,9 +7,7 @@ import { readMeta } from '@/lib/tournament-meta'
 import { readIdentityMap } from '@/lib/player-index-cache'
 import { readBatBirthYears } from '@/lib/bat-player-cache'
 import { readKnownDobs } from '@/lib/bwf-player-dob-cache'
-import { getLevelOverrides } from '@/lib/tournament-level-overrides'
-import { loadExclusions } from '@/lib/tournament-exclusions'
-import { readUpcomingEvents, eventLevel } from '@/lib/upcoming/refresh'
+import { listUpcomingEvents } from '@/lib/upcoming/list'
 import { readClubChanges } from '@/lib/current-club/changes'
 import { readClubCache } from '@/lib/current-club/cache'
 import * as build from './build'
@@ -37,16 +35,7 @@ async function defaultExtras(byProvider: MatchDbInputs['byProvider']): Promise<E
   const bwfDobs = byProvider.bwf?.length ? await readKnownDobs().catch(() => ({})) : {}
   const map = await readIdentityMap().catch(() => null)
   const links = (map?.matches || []).filter(m => !m.rejected).map(m => ({ batSlug: m.batSlug, bwfSlug: m.bwfSlug }))
-  const overrides = getLevelOverrides()
-  const isExcluded = loadExclusions()
-  const upcoming = []
-  for (const e of readUpcomingEvents()) {
-    if (isExcluded(e.tournamentId, e.name)) continue
-    const id = e.tournamentId
-    const batLevel = id ? (await readMeta(id).catch(() => null))?.level ?? overrides.get(id.toUpperCase()) ?? null : null
-    const { pageLevel, ...event } = e
-    upcoming.push({ ...event, level: eventLevel(batLevel, pageLevel) })
-  }
+  const upcoming = await listUpcomingEvents()
   return { levels, links, batBirthYears, bwfDobs, upcoming, profileClubs: readClubCache(), clubChanges: readClubChanges() }
 }
 
