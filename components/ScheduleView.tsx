@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState, type TouchEvent } from 'react'
 import SubpageHeader from '@/components/SubpageHeader'
 import { useLanguage } from '@/lib/LanguageContext'
 import type { Lang } from '@/lib/i18n'
@@ -102,7 +102,10 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
   onMonthChange: (month: string) => void
 }) {
   const { lang, t } = useLanguage()
+  const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null)
   const currentMonth = today.slice(0, 7)
+  const canGoBack = month > currentMonth
+  const canGoForward = month < lastMonth
   const firstDay = `${month}-01`
   const nextFirstDay = `${moveMonth(month, 1)}-01`
   const monthEvents = events.filter(event => event.startDate < nextFirstDay && event.endDate >= firstDay)
@@ -117,6 +120,29 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
     }))
   }
 
+  function startSwipe(event: TouchEvent<HTMLDivElement>) {
+    const touch = event.touches[0]
+    swipeStart.current = event.touches.length === 1
+      ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
+      : null
+  }
+
+  function endSwipe(event: TouchEvent<HTMLDivElement>) {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start || event.touches.length > 0) return
+    const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id)
+    if (!touch) return
+    const distance = touch.clientX - start.x
+    const vertical = Math.abs(touch.clientY - start.y)
+    if (Math.abs(distance) < 56 || Math.abs(distance) <= vertical * 1.5) return
+
+    // A swipe starting on an event must not also open its link.
+    event.preventDefault()
+    if (distance < 0 && canGoForward) onMonthChange(moveMonth(month, 1))
+    if (distance > 0 && canGoBack) onMonthChange(moveMonth(month, -1))
+  }
+
   return (
     <section className="sch-calendar" aria-labelledby="sch-calendar-month">
       <div className="sch-cal-toolbar">
@@ -124,16 +150,17 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
         <div className="sch-cal-nav">
           <button type="button" className="lb-tab" onClick={() => onMonthChange(currentMonth)}>{t('schToday')}</button>
           <button type="button" className="lb-tab sch-cal-arrow" aria-label={t('schPreviousMonth')}
-            disabled={month <= currentMonth} onClick={() => onMonthChange(moveMonth(month, -1))}>
+            disabled={!canGoBack} onClick={() => onMonthChange(moveMonth(month, -1))}>
             <span aria-hidden="true">‹</span>
           </button>
           <button type="button" className="lb-tab sch-cal-arrow" aria-label={t('schNextMonth')}
-            disabled={month >= lastMonth} onClick={() => onMonthChange(moveMonth(month, 1))}>
+            disabled={!canGoForward} onClick={() => onMonthChange(moveMonth(month, 1))}>
             <span aria-hidden="true">›</span>
           </button>
         </div>
       </div>
-      <div className="sch-cal-grid">
+      <div className="sch-cal-grid" onTouchStart={startSwipe} onTouchEnd={endSwipe}
+        onTouchCancel={() => { swipeStart.current = null }}>
         <div className="sch-cal-weekdays" aria-hidden="true">
           {weeks[0].map(date => <span key={date}>{format(date, lang, { weekday: 'short' })}</span>)}
         </div>

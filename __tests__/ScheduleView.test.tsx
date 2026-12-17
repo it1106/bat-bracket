@@ -126,6 +126,28 @@ test('calendar event bars and filters use matching category colors', () => {
   })
 })
 
+test('a horizontal swipe changes months without treating vertical scrolls or taps as swipes', () => {
+  show([event({})])
+  fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+  const grid = screen.getByRole('region', { name: 'December 2026' }).querySelector('.sch-cal-grid')!
+  function gesture(from: number[], to: number[], target: Element = grid) {
+    const touch = ([clientX, clientY]: number[]) => ({ identifier: 1, clientX, clientY })
+    fireEvent.touchStart(target, { touches: [touch(from)] })
+    return fireEvent.touchEnd(target, { touches: [], changedTouches: [touch(to)] })
+  }
+  expect(gesture([120, 110], [225, 110])).toBe(false)
+  expect(gesture([220, 100], [130, 250])).toBe(true)
+  expect(screen.getByRole('heading', { name: 'December 2026' })).toBeTruthy()
+  expect(gesture([220, 100], [120, 101])).toBe(false)
+  expect(screen.getByRole('heading', { name: 'January 2027' })).toBeTruthy()
+  const [link] = within(grid as HTMLElement).getAllByRole('link', { name: /Open 2027/ })
+  expect(gesture([220, 100], [210, 101], link)).toBe(true)
+  expect(gesture([220, 100], [120, 101], link)).toBe(false)
+  expect(screen.getByRole('heading', { name: 'January 2027' })).toBeTruthy()
+  expect(gesture([120, 110], [225, 110], link)).toBe(false)
+  expect(screen.getByRole('heading', { name: 'December 2026' })).toBeTruthy()
+})
+
 describe('search and level filter', () => {
   const list = [
     event({ name: 'YOUNG – PHRAE MASTER 2026', level: 4 }),

@@ -4728,6 +4728,7 @@ html.dark .sch-pill--passed { background: rgba(248, 81, 73, 0.2); color: #ffa198
   --sch-weekend-bg: #fff9df;
   --sch-weekend-header-bg: #fff0b9;
   --sch-weekend-header-fg: #665016;
+  touch-action: pan-y pinch-zoom;
   border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden;
 }
 html.dark .sch-cal-grid {
