@@ -97,15 +97,15 @@ describe('search and level filter', () => {
   })
 
   test('a category stands in for a missing level, in the row and the filter', () => {
-    show([...list, event({ name: 'Thailand Masters', level: null, category: 'Super 300' }),
-      event({ name: 'Qualifier', level: null, category: 'คัดภาค' })])
-    expect(within(rowOf('Thailand Masters')).getByText('Super 300')).toBeTruthy()
-    expect(within(rowOf('Qualifier')).getByText('Regional qualifier')).toBeTruthy()
+    show([...list, event({ name: 'Thailand Masters', level: null, category: 'BWF' }),
+      event({ name: 'Qualifier', level: null, category: 'Others' })])
+    expect(within(rowOf('Thailand Masters')).getByText('BWF')).toBeTruthy()
+    expect(within(rowOf('Qualifier')).getByText('Others')).toBeTruthy()
     const group = within(screen.getByRole('group', { name: 'Level' }))
     expect(group.getAllByRole('button').map(b => b.textContent))
-      .toEqual(['All levels', 'L4', 'L6', 'Super 300', 'Regional qualifier', 'No level yet'])
-    fireEvent.click(group.getByText('Super 300'))
-    expect(group.getByText('Super 300').getAttribute('aria-pressed')).toBe('true')
+      .toEqual(['All levels', 'L4', 'L6', 'BWF', 'Others', 'No level yet'])
+    fireEvent.click(group.getByText('BWF'))
+    expect(group.getByText('BWF').getAttribute('aria-pressed')).toBe('true')
     expect(names()).toEqual(['Thailand Masters'])
     fireEvent.click(group.getByText('No level yet'))
     expect(names()).toEqual(['คัดภาค 3 กีฬาเยาวชนแห่งชาติ'])

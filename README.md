@@ -26,7 +26,7 @@ Android.
   beta on the U15 and U17 boards.
 - **Leaderboards** — career titles, wins, win percentage and court time.
 - **Tournament schedule** (`/schedule`) — upcoming BAT tournaments with date,
-  venue, level (or category, such as Super 300), application deadline and
+  venue, level (or BWF, BWF Jr. or Others), application deadline and
   prospectus PDF, each linked to
   badmintonthai.or.th.
 - **Tournament stats** — entry and country breakdowns, a country head-to-head

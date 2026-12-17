@@ -4,6 +4,7 @@ import { Fragment, useState } from 'react'
 import SubpageHeader from '@/components/SubpageHeader'
 import { useLanguage } from '@/lib/LanguageContext'
 import type { Lang } from '@/lib/i18n'
+import type { EventCategory } from '@/lib/upcoming/list'
 
 export interface ScheduleEvent {
   name: string
@@ -13,8 +14,8 @@ export interface ScheduleEvent {
   venue: string
   url: string
   level: number | null
-  /** Shown in place of a missing level, e.g. "Super 300". */
-  category: string | null
+  /** Shown in place of a missing level. */
+  category: EventCategory | null
   deadline: string | null
   /** Entries are known to have closed, even with no deadline to show. */
   closed: boolean
@@ -37,20 +38,17 @@ export function dateRange(start: string, end: string, lang: Lang): string {
 }
 
 /** Level filter: a level, a category, or 'none' for events with neither yet. */
-type LevelFilter = number | { category: string } | 'none' | null
+type LevelFilter = number | EventCategory | 'none' | null
 
-const filterKey = (l: LevelFilter) => (l !== null && typeof l === 'object' ? `category:${l.category}` : String(l))
-const filterOf = (e: ScheduleEvent): LevelFilter => e.level ?? (e.category ? { category: e.category } : 'none')
-
-/** BAT's Thai-only categories, translated for English readers. */
-const CATEGORY_EN: Record<string, string> = { 'คัดภาค': 'Regional qualifier', 'กีฬาหน่วยงานอื่นๆ': 'Other organisations' }
-const categoryLabel = (category: string, lang: Lang) => (lang === 'en' && CATEGORY_EN[category]) || category
+const CATEGORIES: EventCategory[] = ['BWF', 'BWF Jr.', 'Others']
+const filterOf = (e: ScheduleEvent): LevelFilter => e.level ?? e.category ?? 'none'
+const categoryLabel = (category: EventCategory, lang: Lang) => (category === 'Others' && lang === 'th' ? 'อื่นๆ' : category)
 
 /** Events whose name holds every word typed, in any order, at the chosen level. */
 export function filterEvents(events: ScheduleEvent[], query: string, level: LevelFilter): ScheduleEvent[] {
   const words = query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
   return events.filter(e => {
-    if (level !== null && filterKey(filterOf(e)) !== filterKey(level)) return false
+    if (level !== null && filterOf(e) !== level) return false
     const name = e.name.normalize('NFC').toLowerCase()
     return words.every(w => name.includes(w))
   })
@@ -88,8 +86,7 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
   const levels: LevelFilter[] = [
     null,
     ...Array.from(new Set(events.map(e => e.level).filter((l): l is number => l !== null))).sort((a, b) => a - b),
-    ...Array.from(new Set(events.filter(e => e.level === null).map(e => e.category).filter((c): c is string => !!c))).sort()
-      .map(category => ({ category })),
+    ...CATEGORIES.filter(c => events.some(e => filterOf(e) === c)),
     ...(events.some(e => filterOf(e) === 'none') ? ['none' as const] : []),
   ]
   const months: Array<{ key: string; events: ScheduleEvent[] }> = []
@@ -118,10 +115,10 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
           </div>
           <div className="sch-levels" role="group" aria-label={t('schLevel')}>
             {levels.map(l => (
-              <button key={filterKey(l)} type="button" aria-pressed={filterKey(level) === filterKey(l)}
-                className={`lb-tab${filterKey(level) === filterKey(l) ? ' lb-active' : ''}`} onClick={() => setLevel(l)}>
+              <button key={l ?? 'all'} type="button" aria-pressed={level === l}
+                className={`lb-tab${level === l ? ' lb-active' : ''}`} onClick={() => setLevel(l)}>
                 {l === null ? t('schAllLevels') : l === 'none' ? t('schNoLevel')
-                  : typeof l === 'object' ? categoryLabel(l.category, lang) : `L${l}`}
+                  : typeof l === 'string' ? categoryLabel(l, lang) : `L${l}`}
               </button>
             ))}
           </div>
