@@ -4760,7 +4760,7 @@ html.dark .sch-cal-grid {
 [data-event-color="5"] { --sch-event-bg: #dff3fa; --sch-event-ink: #11647b; }
 [data-event-color="6"] { --sch-event-bg: var(--info-bg); --sch-event-ink: var(--info-fg); }
 [data-event-color="BWF"] { --sch-event-bg: #f1e9fb; --sch-event-ink: #6931a3; }
-[data-event-color="BWF Jr."] { --sch-event-bg: #e1f5ee; --sch-event-ink: #176753; }
+[data-event-color="BWF Jr."] { --sch-event-bg: #f8e5f4; --sch-event-ink: #8b246d; }
 [data-event-color="Others"] { --sch-event-bg: #fce9ed; --sch-event-ink: #9d3655; }
 [data-event-color="none"] { --sch-event-bg: #edf0f3; --sch-event-ink: #4b5868; }
 html.dark [data-event-color="1"] { --sch-event-bg: #452626; --sch-event-ink: #ffa69e; }
@@ -4770,7 +4770,7 @@ html.dark [data-event-color="4"] { --sch-event-bg: #233922; --sch-event-ink: #aa
 html.dark [data-event-color="5"] { --sch-event-bg: #193642; --sch-event-ink: #8ad9ed; }
 html.dark [data-event-color="6"] { --sch-event-bg: #20304e; --sch-event-ink: #a0c2ff; }
 html.dark [data-event-color="BWF"] { --sch-event-bg: #302143; --sch-event-ink: #d6b1fa; }
-html.dark [data-event-color="BWF Jr."] { --sch-event-bg: #17372f; --sch-event-ink: #89dbbf; }
+html.dark [data-event-color="BWF Jr."] { --sch-event-bg: #401b38; --sch-event-ink: #f7a9e1; }
 html.dark [data-event-color="Others"] { --sch-event-bg: #412532; --sch-event-ink: #f7acc1; }
 html.dark [data-event-color="none"] { --sch-event-bg: #303945; --sch-event-ink: #c8d2df; }
 .sch-cal-event { z-index: 1; min-width: 0; margin: 0 4px 4px; padding: 0 6px; border-radius: 5px;
