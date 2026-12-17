@@ -43,6 +43,8 @@ describe('TournamentLanding', () => {
     ])
     expect(screen.getByText('Thailand Championships 2026')).toBeInTheDocument()
     expect(screen.getByText('Bangkok Open 2026')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Tournament schedule/ })).toHaveAttribute('href', '/schedule')
+    expect(screen.getByRole('link', { name: /View Leaderboards/ })).toHaveAttribute('href', '/leaderboards')
     fireEvent.click(screen.getByText('Thailand Championships 2026'))
     expect(onSelect).toHaveBeenCalledWith('T1')
   })

@@ -93,12 +93,20 @@ export default function TournamentLanding({
               {t('landingHeroSub')}
             </p>
           </div>
-          <Link
-            href="/leaderboards"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] text-[length:calc(12px*var(--text-scale))] font-semibold text-[var(--fg)] whitespace-nowrap transition-colors"
-          >
-            🏆 {t('landingOpenLeaderboards')}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/schedule"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] text-[length:calc(12px*var(--text-scale))] font-semibold text-[var(--fg)] whitespace-nowrap transition-colors"
+            >
+              📅 {t('schTitle')}
+            </Link>
+            <Link
+              href="/leaderboards"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand)] text-[length:calc(12px*var(--text-scale))] font-semibold text-[var(--fg)] whitespace-nowrap transition-colors"
+            >
+              🏆 {t('landingOpenLeaderboards')}
+            </Link>
+          </div>
         </div>
       </section>
 

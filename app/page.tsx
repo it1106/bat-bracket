@@ -1746,6 +1746,12 @@ export default function Home() {
               </>
             )}
             <Link
+              href="/schedule"
+              title={t('schTitle')}
+              aria-label={t('schTitle')}
+              className="inline-flex items-center justify-center w-[28px] sm:w-[30px] h-[28px] rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] text-sm"
+            >📅</Link>
+            <Link
               href="/leaderboards"
               title={t('leaderboards')}
               aria-label={t('leaderboards')}
