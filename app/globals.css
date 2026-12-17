@@ -4753,10 +4753,22 @@ html.dark .sch-cal-grid {
 .sch-cal-swatch { display: inline-block; width: .6em; height: .6em; margin-inline-end: .4em; border-radius: 50%;
   vertical-align: .05em; background: var(--sch-event-ink, var(--info-fg)); }
 .lb-active .sch-cal-swatch { box-shadow: 0 0 0 1px #fff; }
+[data-event-color="1"] { --sch-event-bg: #fee7e5; --sch-event-ink: #a12525; }
+[data-event-color="2"] { --sch-event-bg: #ffead8; --sch-event-ink: #984014; }
+[data-event-color="3"] { --sch-event-bg: #f5f3c9; --sch-event-ink: #675b0f; }
+[data-event-color="4"] { --sch-event-bg: #e5f4db; --sch-event-ink: #31641c; }
+[data-event-color="5"] { --sch-event-bg: #dff3fa; --sch-event-ink: #11647b; }
+[data-event-color="6"] { --sch-event-bg: var(--info-bg); --sch-event-ink: var(--info-fg); }
 [data-event-color="BWF"] { --sch-event-bg: #f1e9fb; --sch-event-ink: #6931a3; }
 [data-event-color="BWF Jr."] { --sch-event-bg: #e1f5ee; --sch-event-ink: #176753; }
 [data-event-color="Others"] { --sch-event-bg: #fce9ed; --sch-event-ink: #9d3655; }
 [data-event-color="none"] { --sch-event-bg: #edf0f3; --sch-event-ink: #4b5868; }
+html.dark [data-event-color="1"] { --sch-event-bg: #452626; --sch-event-ink: #ffa69e; }
+html.dark [data-event-color="2"] { --sch-event-bg: #453023; --sch-event-ink: #ffc18c; }
+html.dark [data-event-color="3"] { --sch-event-bg: #3a351a; --sch-event-ink: #e3ce73; }
+html.dark [data-event-color="4"] { --sch-event-bg: #233922; --sch-event-ink: #aae08b; }
+html.dark [data-event-color="5"] { --sch-event-bg: #193642; --sch-event-ink: #8ad9ed; }
+html.dark [data-event-color="6"] { --sch-event-bg: #20304e; --sch-event-ink: #a0c2ff; }
 html.dark [data-event-color="BWF"] { --sch-event-bg: #302143; --sch-event-ink: #d6b1fa; }
 html.dark [data-event-color="BWF Jr."] { --sch-event-bg: #17372f; --sch-event-ink: #89dbbf; }
 html.dark [data-event-color="Others"] { --sch-event-bg: #412532; --sch-event-ink: #f7acc1; }

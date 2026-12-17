@@ -44,7 +44,6 @@ type LevelFilter = number | EventCategory | 'none' | null
 const CATEGORIES: EventCategory[] = ['BWF', 'BWF Jr.', 'Others']
 const filterOf = (e: ScheduleEvent): Exclude<LevelFilter, null> => e.level ?? e.category ?? 'none'
 const categoryLabel = (category: EventCategory, lang: Lang) => (category === 'Others' && lang === 'th' ? 'อื่นๆ' : category)
-const eventColor = (filter: Exclude<LevelFilter, null>) => typeof filter === 'number' ? 'BAT' : filter
 const levelLabel = (filter: Exclude<LevelFilter, null>, lang: Lang, noLevel: string) =>
   filter === 'none' ? noLevel : typeof filter === 'number' ? `L${filter}` : categoryLabel(filter, lang)
 
@@ -191,7 +190,7 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
                 return (
                   <div className="sch-cal-event" key={eventKey(event)}
                     style={{ gridColumn: `${start + 1} / ${end + 2}`, gridRow: lane + 2 }}
-                    data-event-color={eventColor(filter)}
+                    data-event-color={filter}
                     data-continues-before={week[start] > event.startDate}
                     data-continues-after={week[end] < event.endDate}
                     title={description}>
@@ -212,7 +211,7 @@ function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
               <li key={eventKey(event)}>
                 <div className="sch-cal-meta">
                   <span className="sch-cal-range">{dateRange(event.startDate, event.endDate, lang)}</span>
-                  <span className="sch-cal-category" data-event-color={eventColor(filter)}>
+                  <span className="sch-cal-category" data-event-color={filter}>
                     {levelLabel(filter, lang, t('schNoLevel'))}
                   </span>
                 </div>
@@ -282,7 +281,7 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
               <button key={l ?? 'all'} type="button" aria-pressed={level === l}
                 className={`lb-tab${level === l ? ' lb-active' : ''}`} onClick={() => setLevel(l)}>
                 {view === 'calendar' && l !== null && (
-                  <span className="sch-cal-swatch" data-event-color={eventColor(l)} aria-hidden="true" />
+                  <span className="sch-cal-swatch" data-event-color={l} aria-hidden="true" />
                 )}
                 {l === null ? t('schAllLevels') : levelLabel(l, lang, t('schNoLevel'))}
               </button>

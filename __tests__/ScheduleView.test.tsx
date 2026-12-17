@@ -104,9 +104,9 @@ test('calendar spans both months and stacks tournaments that overlap', () => {
   expect(rowOf('January Cup')).toBeTruthy()
 })
 
-test('calendar event bars and filters use matching category colors', () => {
+test('calendar event bars and filters use matching colors for each level and category', () => {
   const categories = [
-    { label: 'L4', color: 'BAT', level: 4, category: null },
+    ...[1, 2, 3, 4, 5, 6].map(level => ({ label: `L${level}`, color: String(level), level, category: null })),
     { label: 'BWF', color: 'BWF', level: null, category: 'BWF' },
     { label: 'BWF Jr.', color: 'BWF Jr.', level: null, category: 'BWF Jr.' },
     { label: 'Others', color: 'Others', level: null, category: 'Others' },
@@ -118,11 +118,13 @@ test('calendar event bars and filters use matching category colors', () => {
   })))
   fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
   const calendar = screen.getByRole('region', { name: 'December 2026' })
+  const agenda = within(calendar).getByRole('list', { name: 'Events this month' })
   categories.forEach(({ label, color }, index) => {
     const filter = screen.getByRole('button', { name: label })
     const eventLink = within(calendar).getByRole('link', { name: `Cup ${index + 1} · ${label} · 20 Dec` })
     expect(filter.querySelector('.sch-cal-swatch')?.getAttribute('data-event-color')).toBe(color)
     expect(eventLink.closest('.sch-cal-event')?.getAttribute('data-event-color')).toBe(color)
+    expect(within(agenda).getByText(label).getAttribute('data-event-color')).toBe(color)
   })
 })
 
