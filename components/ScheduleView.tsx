@@ -29,6 +29,7 @@ const SOON_DAYS = 7
 const format = (iso: string, lang: Lang, opts: Intl.DateTimeFormatOptions) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-GB', { timeZone: 'UTC', ...opts })
 const dayMonth = (iso: string, lang: Lang) => format(iso, lang, { day: 'numeric', month: 'short' })
+const monthLabel = (month: string, lang: Lang) => format(`${month}-01`, lang, { month: 'long', year: 'numeric' })
 
 /** "5 – 11 Jan", "27 Nov – 2 Dec" or "5 Jan". */
 export function dateRange(start: string, end: string, lang: Lang): string {
@@ -75,6 +76,114 @@ function Deadline({ event, today }: { event: ScheduleEvent; today: string }) {
   )
 }
 
+const isoDate = (date: Date) => date.toISOString().slice(0, 10)
+const eventKey = (event: ScheduleEvent) => JSON.stringify([event.url, event.startDate, event.endDate, event.name])
+
+function moveMonth(month: string, offset: number): string {
+  const date = new Date(`${month}-01T00:00:00Z`)
+  date.setUTCMonth(date.getUTCMonth() + offset)
+  return isoDate(date).slice(0, 7)
+}
+
+function EventName({ event }: { event: ScheduleEvent }) {
+  return /^https?:\/\//.test(event.url)
+    ? <a href={event.url} target="_blank" rel="noopener noreferrer">{event.name}</a>
+    : <span>{event.name}</span>
+}
+
+function ScheduleCalendar({ events, today, lastMonth, month, onMonthChange }: {
+  events: ScheduleEvent[]
+  today: string
+  lastMonth: string
+  month: string
+  onMonthChange: (month: string) => void
+}) {
+  const { lang, t } = useLanguage()
+  const currentMonth = today.slice(0, 7)
+  const firstDay = `${month}-01`
+  const nextFirstDay = `${moveMonth(month, 1)}-01`
+  const monthEvents = events.filter(event => event.startDate < nextFirstDay && event.endDate >= firstDay)
+  const cursor = new Date(`${firstDay}T00:00:00Z`)
+  cursor.setUTCDate(1 - (cursor.getUTCDay() + 6) % 7)
+  const weeks: string[][] = []
+  while (isoDate(cursor) < nextFirstDay) {
+    weeks.push(Array.from({ length: 7 }, () => {
+      const date = isoDate(cursor)
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+      return date
+    }))
+  }
+
+  return (
+    <section className="sch-calendar" aria-labelledby="sch-calendar-month">
+      <div className="sch-cal-toolbar">
+        <h2 id="sch-calendar-month" aria-live="polite">{monthLabel(month, lang)}</h2>
+        <div className="sch-cal-nav">
+          <button type="button" className="lb-tab" onClick={() => onMonthChange(currentMonth)}>{t('schToday')}</button>
+          <button type="button" className="lb-tab sch-cal-arrow" aria-label={t('schPreviousMonth')}
+            disabled={month <= currentMonth} onClick={() => onMonthChange(moveMonth(month, -1))}>
+            <span aria-hidden="true">‹</span>
+          </button>
+          <button type="button" className="lb-tab sch-cal-arrow" aria-label={t('schNextMonth')}
+            disabled={month >= lastMonth} onClick={() => onMonthChange(moveMonth(month, 1))}>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+      </div>
+      <div className="sch-cal-grid">
+        <div className="sch-cal-weekdays" aria-hidden="true">
+          {weeks[0].map(date => <span key={date}>{format(date, lang, { weekday: 'short' })}</span>)}
+        </div>
+        {weeks.map(week => {
+          const laneEnds: number[] = []
+          const bars = monthEvents.flatMap(event => {
+            const start = Math.max(0, daysBetween(week[0], firstDay), daysBetween(week[0], event.startDate))
+            const end = Math.min(6, daysBetween(week[0], nextFirstDay) - 1, daysBetween(week[0], event.endDate))
+            if (start > end) return []
+            const availableLane = laneEnds.findIndex(last => last < start)
+            const lane = availableLane === -1 ? laneEnds.length : availableLane
+            laneEnds[lane] = end
+            return [{ event, start, end, lane }]
+          })
+          return (
+            <div className="sch-cal-week" key={week[0]}
+              style={{ gridTemplateRows: `var(--sch-cal-date-row) ${'auto '.repeat(laneEnds.length)}1fr` }}>
+              {week.map((date, day) => (
+                <div key={date} className="sch-cal-day" style={{ gridColumn: day + 1 }}
+                  data-outside={date.slice(0, 7) !== month} data-weekend={day >= 5}>
+                  <time dateTime={date} aria-current={date === today ? 'date' : undefined}
+                    aria-label={format(date, lang, { dateStyle: 'full' })}>{Number(date.slice(8))}</time>
+                </div>
+              ))}
+              {bars.map(({ event, start, end, lane }) => (
+                <div className="sch-cal-event" key={eventKey(event)}
+                  style={{ gridColumn: `${start + 1} / ${end + 2}`, gridRow: lane + 2 }}
+                  data-continues-before={week[start] > event.startDate}
+                  data-continues-after={week[end] < event.endDate}
+                  title={`${event.name} · ${dateRange(event.startDate, event.endDate, lang)}`}>
+                  <EventName event={event} />
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+      {monthEvents.length === 0 && events.length > 0 && <p className="sch-cal-empty" role="status">{t('schEmptyMonth')}</p>}
+      {monthEvents.length > 0 && (
+        <ul className="sch-cal-agenda" aria-label={t('schMonthEvents')}>
+          {monthEvents.map(event => (
+            <li key={eventKey(event)}>
+              <span className="sch-cal-range">{dateRange(event.startDate, event.endDate, lang)}</span>
+              <div className="sch-name"><EventName event={event} /></div>
+              {event.venue && <div className="sch-venue">{event.venue}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 /** Upcoming BAT tournaments: a table, whose rows become cards on a phone
  *  (globals.css). The explicit roles keep it a table for screen readers once
  *  CSS has changed its display. */
@@ -82,7 +191,13 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
   const { lang, t } = useLanguage()
   const [query, setQuery] = useState('')
   const [level, setLevel] = useState<LevelFilter>(null)
+  const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [month, setMonth] = useState(today.slice(0, 7))
   const shown = filterEvents(events, query, level)
+  const lastMonth = events.reduce((last, event) => {
+    const endMonth = event.endDate.slice(0, 7)
+    return endMonth > last ? endMonth : last
+  }, today.slice(0, 7))
   const levels: LevelFilter[] = [
     null,
     ...Array.from(new Set(events.map(e => e.level).filter((l): l is number => l !== null))).sort((a, b) => a - b),
@@ -106,6 +221,12 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
           <a href="https://badmintonthai.or.th/events/" target="_blank" rel="noopener noreferrer">badmintonthai.or.th</a>
         </div>
       </div>
+      <div className="sch-view" role="group" aria-label={t('schView')}>
+        <button type="button" className={`lb-tab${view === 'list' ? ' lb-active' : ''}`}
+          aria-pressed={view === 'list'} onClick={() => setView('list')}>{t('schListView')}</button>
+        <button type="button" className={`lb-tab${view === 'calendar' ? ' lb-active' : ''}`}
+          aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>{t('schCalendarView')}</button>
+      </div>
       {events.length > 0 && (
         <div className="sch-filters">
           <div className="lb-search">
@@ -127,7 +248,10 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
       <div role="status" className={events.length > 0 && shown.length === 0 ? 'lb-empty' : undefined}>
         {events.length > 0 && shown.length === 0 && t('schNoMatch')}
       </div>
-      {events.length === 0 ? <div className="lb-empty">{t('schEmpty')}</div> : shown.length > 0 && (
+      {events.length === 0 && <div className="lb-empty">{t('schEmpty')}</div>}
+      {view === 'calendar' ? (
+        <ScheduleCalendar events={shown} today={today} lastMonth={lastMonth} month={month} onMonthChange={setMonth} />
+      ) : shown.length > 0 && (
         <table className="sch-table" role="table">
           <thead role="rowgroup">
             <tr role="row">
@@ -143,14 +267,12 @@ export default function ScheduleView({ events, today }: { events: ScheduleEvent[
             {months.map(m => (
               <Fragment key={m.key}>
                 <tr role="row" className="sch-month">
-                  <th role="rowheader" scope="rowgroup" colSpan={6}>{format(`${m.key}-01`, lang, { month: 'long', year: 'numeric' })}</th>
+                  <th role="rowheader" scope="rowgroup" colSpan={6}>{monthLabel(m.key, lang)}</th>
                 </tr>
                 {m.events.map(e => (
-                  <tr role="row" key={`${e.url}|${e.startDate}`} className="sch-row">
+                  <tr role="row" key={eventKey(e)} className="sch-row">
                     <td role="cell" className="sch-name">
-                      {/^https?:\/\//.test(e.url)
-                        ? <a href={e.url} target="_blank" rel="noopener noreferrer">{e.name}</a>
-                        : e.name}
+                      <EventName event={e} />
                     </td>
                     <td role="cell" className="sch-date">{dateRange(e.startDate, e.endDate, lang)}</td>
                     <td role="cell" className="sch-venue">{e.venue || '—'}</td>

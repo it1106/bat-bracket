@@ -468,6 +468,8 @@ export type TKey =
   | 'schTitle' | 'schSource' | 'schEmpty' | 'schEvent' | 'schDate' | 'schLocation' | 'schLevel' | 'schDeadline'
   | 'schProspectus' | 'schNoProspectus' | 'schNoDeadline' | 'schPassed' | 'schOpen' | 'schDayLeft' | 'schLastDay' | 'schDaysLeft'
   | 'schSearch' | 'schClear' | 'schAllLevels' | 'schNoLevel' | 'schNoMatch'
+  | 'schView' | 'schListView' | 'schCalendarView' | 'schToday' | 'schPreviousMonth' | 'schNextMonth'
+  | 'schEmptyMonth' | 'schMonthEvents'
   | 'lbHighestAvgCourtTimeHelp'
   | 'lbBestSinglesHelp' | 'lbBestDoublesHelp' | 'lbBestMixedHelp'
   | 'lbThreeSetterWinsHelp' | 'lbComebackWinsHelp' | 'lbDeciderRecordHelp' | 'lb3GamersHelp'
@@ -938,6 +940,14 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schAllLevels: 'All levels',
     schNoLevel: 'No level yet',
     schNoMatch: 'No events match your search.',
+    schView: 'Schedule view',
+    schListView: 'List',
+    schCalendarView: 'Calendar',
+    schToday: 'Today',
+    schPreviousMonth: 'Previous month',
+    schNextMonth: 'Next month',
+    schEmptyMonth: 'No events to show this month.',
+    schMonthEvents: 'Events this month',
   },
   th: {
     appSubtitle: 'กรุณาตรวจสอบความถูกต้องจากเว็บไซต์ BAT/BWF อีกครั้ง',
@@ -1403,6 +1413,14 @@ const dict: Record<Lang, Record<TKey, string>> = {
     schAllLevels: 'ทุกระดับ',
     schNoLevel: 'ยังไม่ระบุระดับ',
     schNoMatch: 'ไม่พบรายการที่ตรงกับการค้นหา',
+    schView: 'รูปแบบการแสดงตารางแข่งขัน',
+    schListView: 'รายการ',
+    schCalendarView: 'ปฏิทิน',
+    schToday: 'วันนี้',
+    schPreviousMonth: 'เดือนก่อนหน้า',
+    schNextMonth: 'เดือนถัดไป',
+    schEmptyMonth: 'ไม่มีรายการแข่งขันที่จะแสดงในเดือนนี้',
+    schMonthEvents: 'รายการแข่งขันเดือนนี้',
   },
 }
 

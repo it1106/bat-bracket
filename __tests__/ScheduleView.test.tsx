@@ -77,6 +77,33 @@ test('date ranges', () => {
   expect(dateRange('2027-01-05', '2027-01-05', 'en')).toBe('5 Jan')
 })
 
+test('calendar spans both months and stacks tournaments that overlap', () => {
+  show([
+    event({ name: 'New Year Open', startDate: '2026-12-30', endDate: '2027-01-04' }),
+    event({ name: 'January Cup', startDate: '2027-01-03', endDate: '2027-01-03', url: 'https://badmintonthai.or.th/e/2', level: 6 }),
+  ])
+  fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+  const calendar = screen.getByRole('region', { name: 'December 2026' })
+  const bars = () => Array.from(calendar.querySelectorAll<HTMLElement>('.sch-cal-event'))
+  expect(bars().map(bar => [bar.textContent, bar.style.gridColumn, bar.style.gridRow]))
+    .toEqual([['New Year Open', '3 / 5', '2']])
+  expect(calendar.querySelector('time[aria-current="date"]')?.getAttribute('datetime')).toBe('2026-12-17')
+  fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+  expect(screen.getByRole('heading', { name: 'January 2027' })).toBeTruthy()
+  expect(bars().map(bar => [bar.textContent, bar.style.gridColumn, bar.style.gridRow])).toEqual([
+    ['New Year Open', '5 / 8', '2'],
+    ['January Cup', '7 / 8', '3'],
+    ['New Year Open', '1 / 2', '2'],
+  ])
+  fireEvent.click(screen.getByRole('button', { name: 'L6' }))
+  expect(bars().map(bar => bar.textContent)).toEqual(['January Cup'])
+  fireEvent.click(screen.getByRole('button', { name: 'Today' }))
+  expect(screen.getByText('No events to show this month.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'List' }))
+  expect(screen.getByRole('table')).toBeTruthy()
+  expect(rowOf('January Cup')).toBeTruthy()
+})
+
 describe('search and level filter', () => {
   const list = [
     event({ name: 'YOUNG – PHRAE MASTER 2026', level: 4 }),
