@@ -21,7 +21,7 @@ import { buildFilename, captureMatchImageFile, prewarmFontEmbedCSS, shareFile } 
 import JumpToNextButton from '@/components/JumpToNextButton'
 import TournamentStatsPanel from '@/components/TournamentStatsPanel'
 import ShareViewButton from '@/components/ShareViewButton'
-import { collectScheduleCategories, matchInCategory } from '@/lib/scheduleCategories'
+import { collectScheduleCategories, collectScheduleDisciplines, matchInCategory, matchInDiscipline } from '@/lib/scheduleCategories'
 import { fetchBwfAges } from '@/lib/bwfAgesClient'
 import { scheduleMatchKey, type PlayerSchedule, type PlayerScheduleMatch } from '@/lib/playerSchedule'
 import { courtIsTba, upcomingCourt } from '@/lib/upcoming-match'
@@ -237,10 +237,12 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
   // time). Keying by label means each sort mode keeps its own collapse state.
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(initialUi?.collapsedGroups))
   const [selectedCategory, setSelectedCategory] = useState('')
+  // Event type (BS/BD/GS/GD/XD); combines with the age group above.
+  const [selectedDiscipline, setSelectedDiscipline] = useState('')
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const mobileFiltersRef = useRef<HTMLDivElement>(null)
   const [scheduleJump, setScheduleJump] = useState<{ date: string; key: string; query: string; tournament?: string } | null>(null)
-  useEffect(() => { setSelectedCategory('') }, [tournamentId, selectedDay])
+  useEffect(() => { setSelectedCategory(''); setSelectedDiscipline('') }, [tournamentId, selectedDay])
   useEffect(() => {
     if (!mobileFiltersOpen) return
     const onDown = (e: MouseEvent | TouchEvent) => {
@@ -414,6 +416,7 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
     openedLink.current = linkedMatchKey
     setSelectedVenue(ALL_VENUES)
     setSelectedCategory('')
+    setSelectedDiscipline('')
     setScheduleJump({ date: selectedDay, key: linkedMatchKey, query: playerQuery, tournament: tournamentId })
   }, [linkedMatchKey, groups, loading, selectedDay, playerQuery, tournamentId])
 
@@ -1025,6 +1028,36 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
         </div>
       )}
 
+      {/* Row A0: event type chips (BS/BD/GS/GD/XD; BWF's MS/MD/WS/WD map onto these) */}
+      {selectedDay !== 'stats' && !loading && (() => {
+        const disciplines = collectScheduleDisciplines(venueGroups)
+        if (disciplines.length < 2) return null
+        const activeDisc = (disciplines as string[]).includes(selectedDiscipline) ? selectedDiscipline : ''
+        return (
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 mb-2" role="group" aria-label={t('disciplineFilter')}>
+            <button
+              type="button"
+              onClick={() => setSelectedDiscipline('')}
+              aria-pressed={activeDisc === ''}
+              className={`match-schedule__day-tab${activeDisc === '' ? ' active' : ''}`}
+            >
+              {t('categoryAll')}
+            </button>
+            {disciplines.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setSelectedDiscipline((prev) => (prev === d ? '' : d))}
+                aria-pressed={activeDisc === d}
+                className={`match-schedule__day-tab${activeDisc === d ? ' active' : ''}`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        )
+      })()}
+
       {/* Row A: Horizontal scrollable Category chips */}
       {selectedDay !== 'stats' && !loading && (() => {
         const categories = collectScheduleCategories(venueGroups)
@@ -1194,12 +1227,14 @@ export default function MatchSchedule({ groups, days, selectedDay, onDayChange, 
       {selectedDay !== 'stats' && !loading && (() => {
         const categories = collectScheduleCategories(venueGroups)
         const activeCat = categories.includes(selectedCategory) ? selectedCategory : ''
-        const filterActive = playerQuery.trim() !== '' || excludeCompleted || activeCat !== ''
+        const disciplines: string[] = collectScheduleDisciplines(venueGroups)
+        const activeDisc = disciplines.includes(selectedDiscipline) ? selectedDiscipline : ''
+        const filterActive = playerQuery.trim() !== '' || excludeCompleted || activeCat !== '' || activeDisc !== ''
         let total = 0
         const allFiltered: MatchEntry[] = []
         const rendered = displayGroups.map((group, gi) => {
-          const catFiltered = activeCat
-            ? group.matches.filter((m) => matchInCategory(m, activeCat))
+          const catFiltered = activeCat || activeDisc
+            ? group.matches.filter((m) => matchInCategory(m, activeCat) && matchInDiscipline(m, activeDisc))
             : group.matches
           const queryFiltered = playerQuery
             ? catFiltered.filter((m) => matchesQuery(m, playerQuery, playerClubMap))

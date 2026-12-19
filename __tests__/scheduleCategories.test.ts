@@ -1,4 +1,4 @@
-import { collectScheduleCategories, matchCategoryOf, matchInCategory } from '@/lib/scheduleCategories'
+import { collectScheduleCategories, collectScheduleDisciplines, matchCategoryOf, matchDisciplineOf, matchInCategory, matchInDiscipline } from '@/lib/scheduleCategories'
 import type { MatchEntry, MatchScheduleGroup } from '@/lib/types'
 
 const mkMatch = (draw: string, eventName?: string): MatchEntry => ({
@@ -47,5 +47,45 @@ describe('scheduleCategories', () => {
     expect(matchInCategory(m, '')).toBe(true)
     expect(matchInCategory(m, 'U17')).toBe(true)
     expect(matchInCategory(m, 'U15')).toBe(false)
+  })
+})
+
+describe('schedule disciplines', () => {
+  it('maps BAT, BWF and Thai event names to BS/BD/GS/GD/XD', () => {
+    expect(matchDisciplineOf(mkMatch('BS U15'))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch('MS-U17'))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch('MS15-1'))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch('MS Pro1-2'))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch('WS'))).toBe('GS')
+    expect(matchDisciplineOf(mkMatch('MD'))).toBe('BD')
+    expect(matchDisciplineOf(mkMatch('WD-U19'))).toBe('GD')
+    expect(matchDisciplineOf(mkMatch('GD U13 - Group A'))).toBe('GD')
+    expect(matchDisciplineOf(mkMatch('xd u17'))).toBe('XD')
+    expect(matchDisciplineOf(mkMatch('มัธยมต้น ชายเดี่ยว'))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch('ประถม หญิงคู่'))).toBe('GD')
+    expect(matchDisciplineOf(mkMatch('มัธยมปลาย คู่ผสม'))).toBe('XD')
+    expect(matchDisciplineOf(mkMatch("Men's Singles"))).toBe('BS')
+    expect(matchDisciplineOf(mkMatch("Girls' Doubles U15"))).toBe('GD')
+    expect(matchDisciplineOf(mkMatch('Mixed Doubles'))).toBe('XD')
+    expect(matchDisciplineOf(mkMatch('Team 1'))).toBeNull()
+  })
+
+  it('prefers the event name over the draw name', () => {
+    expect(matchDisciplineOf(mkMatch('Group A', 'GS U11'))).toBe('GS')
+  })
+
+  it('collects disciplines in BS, BD, GS, GD, XD order', () => {
+    const groups: MatchScheduleGroup[] = [
+      { type: 'time', time: '09:00', matches: [mkMatch('XD U17'), mkMatch('WS'), mkMatch('MS-U15'), mkMatch('BS U11')] },
+    ]
+    expect(collectScheduleDisciplines(groups)).toEqual(['BS', 'GS', 'XD'])
+  })
+
+  it('filters by discipline and age together', () => {
+    const m = mkMatch('MS-U17')
+    expect(matchInDiscipline(m, '')).toBe(true)
+    expect(matchInDiscipline(m, 'BS')).toBe(true)
+    expect(matchInDiscipline(m, 'BD')).toBe(false)
+    expect(matchInDiscipline(m, 'BS') && matchInCategory(m, 'U17')).toBe(true)
   })
 })

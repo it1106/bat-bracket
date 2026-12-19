@@ -463,6 +463,7 @@ export type TKey =
   | 'newsTitle' | 'newsOpen' | 'newsOk' | 'newsMore' | 'homeBack'
   | 'shareView' | 'shareViewCopied'
   | 'categoryAll'
+  | 'disciplineFilter'
   | 'bracketFitWidth' | 'bracketPrevMatch' | 'bracketNextMatch'
   | 'filterByClub' | 'filtersLabel'
   | 'schTitle' | 'schSource' | 'schEmpty' | 'schEvent' | 'schDate' | 'schLocation' | 'schLevel' | 'schDeadline'
@@ -914,6 +915,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     shareView: 'Share',
     shareViewCopied: 'Copied!',
     categoryAll: 'All',
+    disciplineFilter: 'Event type',
     bracketFitWidth: 'Fit',
     bracketPrevMatch: 'Previous match',
     bracketNextMatch: 'Next match',
@@ -1387,6 +1389,7 @@ const dict: Record<Lang, Record<TKey, string>> = {
     shareView: 'แชร์ลิงก์',
     shareViewCopied: 'คัดลอกแล้ว!',
     categoryAll: 'ทั้งหมด',
+    disciplineFilter: 'ประเภทการแข่งขัน',
     bracketFitWidth: 'พอดีจอ',
     bracketPrevMatch: 'คู่ก่อนหน้า',
     bracketNextMatch: 'คู่ถัดไป',
